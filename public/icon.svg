@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="adiGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E3A8A" />
+      <stop offset="100%" stop-color="#1D4ED8" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#adiGrad)" />
+  <path d="M256 108L142 388h56l26-68h64l26 68h56L256 108zm-14 162l14-42 14 42h-28z" fill="#FFFFFF" />
+  <circle cx="256" cy="414" r="14" fill="#38BDF8" />
+</svg>

@@ -1,0 +1,1066 @@
+import React, {useEffect, useMemo, useState} from 'react';
+import {
+  Ambulance,
+  Car,
+  CheckCircle2,
+  ClipboardList,
+  Edit3,
+  FolderPlus,
+  Plus,
+  ShieldCheck,
+  Shirt,
+  Trash2,
+  Unlock,
+  UserPlus,
+} from 'lucide-react';
+import {
+  APP_CONFIG,
+  LAUNDRY_ORDER_STATUSES,
+  RTDB_PATHS,
+  VEHICLE_TYPES,
+} from '../config/appConfig';
+import {createDriverAccount, deleteDriverAccount} from '../services/authService';
+import {
+  deleteNode,
+  patchNode,
+  pushNode,
+  recordMapToArray,
+  subscribeNode,
+  writeNode,
+} from '../services/rtdbService';
+import type {
+  AmbulanceRequest,
+  CaptainProfile,
+  LaundryOrder,
+  LaundryOrderStatus,
+  LaundryServiceItem,
+  RideRequest,
+  VehicleTypeId,
+} from '../types';
+
+type AdminTab = 'laundry-catalog' | 'laundry-orders' | 'captains' | 'sos-rides';
+
+interface LaundryCategoryRecord {
+  id: string;
+  name: string;
+  items?: Record<string, LaundryServiceItem>;
+  createdAt?: number;
+}
+
+interface ExtendedCaptain extends CaptainProfile {
+  commissionStatus?: 'clear' | 'locked_unpaid' | 'pending_admin_approval';
+  commissionPaymentRef?: string;
+  fcmToken?: string;
+}
+
+function getCaptainsRtdbPath(): string {
+  return `${RTDB_PATHS.rides}/captains`;
+}
+
+function toCategoryKey(category: string): string {
+  return category
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '');
+}
+
+async function syncCategoryItemsUnderLaundry(
+  allServices: LaundryServiceItem[],
+  knownCategories: LaundryCategoryRecord[]
+): Promise<void> {
+  const catMap: Record<string, LaundryCategoryRecord> = {};
+
+  for (const cat of knownCategories) {
+    if (!cat?.name?.trim()) continue;
+    const key = cat.id || toCategoryKey(cat.name);
+    if (!key) continue;
+    catMap[key] = {
+      id: key,
+      name: cat.name.trim(),
+      items: {},
+      createdAt: cat.createdAt || Date.now(),
+    };
+  }
+
+  for (const item of allServices) {
+    if (!item || item.available === false) continue;
+    const catName = (item.category || '').trim();
+    if (!catName) continue;
+    const key = toCategoryKey(catName) || 'general';
+    if (!catMap[key]) {
+      catMap[key] = {
+        id: key,
+        name: catName,
+        items: {},
+        createdAt: Date.now(),
+      };
+    }
+    catMap[key].items![item.id] = item;
+  }
+
+  await writeNode(RTDB_PATHS.laundryCategories, catMap);
+}
+
+export const AdminCRM: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<AdminTab>('laundry-catalog');
+  const [categories, setCategories] = useState<LaundryCategoryRecord[]>([]);
+  const [services, setServices] = useState<LaundryServiceItem[]>([]);
+  const [orders, setOrders] = useState<LaundryOrder[]>([]);
+  const [captains, setCaptains] = useState<ExtendedCaptain[]>([]);
+  const [rides, setRides] = useState<RideRequest[]>([]);
+  const [sosRequests, setSosRequests] = useState<AmbulanceRequest[]>([]);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  // Category Form state
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [addingCategory, setAddingCategory] = useState(false);
+
+  // Laundry Product Form state
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [itemName, setItemName] = useState('');
+  const [itemCategory, setItemCategory] = useState('');
+  const [unitLabel, setUnitLabel] = useState('per pc');
+  const [price, setPrice] = useState('50');
+  const [busy, setBusy] = useState(false);
+
+  // Driver Registration Form state
+  const [driverName, setDriverName] = useState('');
+  const [driverPhone, setDriverPhone] = useState('');
+  const [driverPassword, setDriverPassword] = useState('');
+  const [driverVehicleType, setDriverVehicleType] = useState<VehicleTypeId>('auto');
+  const [driverVehicleNumber, setDriverVehicleNumber] = useState('');
+  const [creatingDriver, setCreatingDriver] = useState(false);
+
+  useEffect(() => {
+    const unsubCategories = subscribeNode<Record<string, LaundryCategoryRecord>>(
+      RTDB_PATHS.laundryCategories,
+      (data) => {
+        const list = recordMapToArray(data).filter((c) => c && c.name);
+        setCategories(list);
+      }
+    );
+
+    const unsubServices = subscribeNode<Record<string, LaundryServiceItem>>(
+      RTDB_PATHS.laundryServices,
+      (data) => setServices(recordMapToArray(data))
+    );
+
+    const unsubOrders = subscribeNode<Record<string, LaundryOrder>>(
+      RTDB_PATHS.laundryOrders,
+      (data) =>
+        setOrders(recordMapToArray(data).sort((a, b) => b.createdAt - a.createdAt))
+    );
+
+    const unsubCaptains = subscribeNode<Record<string, ExtendedCaptain>>(
+      getCaptainsRtdbPath(),
+      (data) => {
+        if (!data) {
+          setCaptains([]);
+          return;
+        }
+        setCaptains(Object.values(data).filter(Boolean));
+      }
+    );
+
+    const unsubRides = subscribeNode<Record<string, RideRequest>>(
+      RTDB_PATHS.rides,
+      (data) =>
+        setRides(recordMapToArray(data).sort((a, b) => b.createdAt - a.createdAt))
+    );
+
+    const unsubSos = subscribeNode<Record<string, AmbulanceRequest>>(
+      RTDB_PATHS.ambulanceRequests,
+      (data) =>
+        setSosRequests(
+          recordMapToArray(data).sort((a, b) => b.createdAt - a.createdAt)
+        )
+    );
+
+    return () => {
+      unsubCategories();
+      unsubServices();
+      unsubOrders();
+      unsubCaptains();
+      unsubRides();
+      unsubSos();
+    };
+  }, []);
+
+  const rideRequestsOnly = useMemo(
+    () =>
+      rides.filter(
+        (r) =>
+          Boolean(r) &&
+          typeof r === 'object' &&
+          'pickupName' in r &&
+          'dropName' in r &&
+          'fare' in r
+      ),
+    [rides]
+  );
+
+  const categoryNames = useMemo(() => {
+    const set = new Set<string>();
+    categories.forEach((c) => {
+      if (c.name?.trim()) set.add(c.name.trim());
+    });
+    return Array.from(set);
+  }, [categories]);
+
+  useEffect(() => {
+    if (!itemCategory && categoryNames.length > 0) {
+      setItemCategory(categoryNames[0]);
+    }
+  }, [categoryNames, itemCategory]);
+
+  const handleAddCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = newCategoryName.trim();
+    if (!cleanName) return;
+
+    const key = toCategoryKey(cleanName);
+    if (!key) return;
+
+    setAddingCategory(true);
+    setFeedback(null);
+    try {
+      const record: LaundryCategoryRecord = {
+        id: key,
+        name: cleanName,
+        items: {},
+        createdAt: Date.now(),
+      };
+      await writeNode(`${RTDB_PATHS.laundryCategories}/${key}`, record);
+      setItemCategory(cleanName);
+      setNewCategoryName('');
+      setFeedback(`Category "${cleanName}" saved under laundry/categories.`);
+    } finally {
+      setAddingCategory(false);
+    }
+  };
+
+  const handleDeleteCategory = async (cat: LaundryCategoryRecord) => {
+    const key = cat.id || toCategoryKey(cat.name);
+    if (!key) return;
+    await deleteNode(`${RTDB_PATHS.laundryCategories}/${key}`);
+    if (itemCategory === cat.name) {
+      setItemCategory('');
+    }
+    setFeedback(`Removed category "${cat.name}".`);
+  };
+
+  const resetCatalogForm = () => {
+    setEditingId(null);
+    setItemName('');
+    setItemCategory(categoryNames[0] || '');
+    setUnitLabel('per pc');
+    setPrice('50');
+  };
+
+  const handleSaveService = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const resolvedCategory = itemCategory.trim();
+    const numericPrice = Number(price);
+
+    if (!resolvedCategory) {
+      setFeedback('Please add or select a category first.');
+      return;
+    }
+    if (!itemName.trim() || Number.isNaN(numericPrice) || numericPrice <= 0) {
+      return;
+    }
+
+    setBusy(true);
+    setFeedback(null);
+    try {
+      let updatedServices = [...services];
+
+      if (editingId) {
+        const patchPayload: Partial<LaundryServiceItem> = {
+          name: itemName.trim(),
+          category: resolvedCategory,
+          unitLabel: unitLabel.trim() || 'per pc',
+          price: numericPrice,
+          updatedAt: Date.now(),
+        };
+        await patchNode(`${RTDB_PATHS.laundryServices}/${editingId}`, patchPayload);
+        updatedServices = updatedServices.map((s) =>
+          s.id === editingId ? {...s, ...patchPayload} : s
+        );
+        setFeedback(`Updated "${itemName.trim()}" in ${resolvedCategory}.`);
+      } else {
+        const newItemBase: Omit<LaundryServiceItem, 'id'> = {
+          name: itemName.trim(),
+          category: resolvedCategory,
+          unitLabel: unitLabel.trim() || 'per pc',
+          price: numericPrice,
+          available: true,
+          updatedAt: Date.now(),
+        };
+        const id = await pushNode(RTDB_PATHS.laundryServices, newItemBase);
+        const fullItem: LaundryServiceItem = {...newItemBase, id};
+        await writeNode(`${RTDB_PATHS.laundryServices}/${id}`, fullItem);
+        updatedServices.push(fullItem);
+        setFeedback(`Added "${itemName.trim()}" to ${resolvedCategory}.`);
+      }
+
+      await syncCategoryItemsUnderLaundry(updatedServices, categories);
+      resetCatalogForm();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleEditClick = (item: LaundryServiceItem) => {
+    setEditingId(item.id);
+    setItemName(item.name);
+    setItemCategory(item.category);
+    setUnitLabel(item.unitLabel);
+    setPrice(String(item.price));
+  };
+
+  const handleDeleteService = async (item: LaundryServiceItem) => {
+    await deleteNode(`${RTDB_PATHS.laundryServices}/${item.id}`);
+    const remaining = services.filter((s) => s.id !== item.id);
+    await syncCategoryItemsUnderLaundry(remaining, categories);
+    setFeedback(`Deleted "${item.name}".`);
+  };
+
+  const handleUpdateOrderStatus = async (
+    orderId: string,
+    status: LaundryOrderStatus
+  ) => {
+    await patchNode(`${RTDB_PATHS.laundryOrders}/${orderId}`, {
+      status,
+      updatedAt: Date.now(),
+    });
+    setFeedback(`Order #${orderId.slice(-6).toUpperCase()} marked ${status}.`);
+  };
+
+  const handleRegisterDriver = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreatingDriver(true);
+    setFeedback(null);
+    try {
+      const created = await createDriverAccount({
+        name: driverName,
+        phone: driverPhone,
+        password: driverPassword,
+        vehicleType: driverVehicleType,
+        vehicleNumber: driverVehicleNumber,
+      });
+      setDriverName('');
+      setDriverPhone('');
+      setDriverPassword('');
+      setDriverVehicleNumber('');
+      setFeedback(
+        `Driver registered under rides/captains: ${created.name} (${created.phone}) · Login with Phone + Passkey.`
+      );
+    } catch (err) {
+      setFeedback(
+        err instanceof Error ? err.message : 'Unable to register driver account.'
+      );
+    } finally {
+      setCreatingDriver(false);
+    }
+  };
+
+  const handleDeleteDriver = async (captain: ExtendedCaptain) => {
+    await deleteDriverAccount(captain.captainId);
+    setFeedback(`Deleted driver account: ${captain.name} (${captain.phone}).`);
+  };
+
+  const handleUnlockCaptain = async (captain: ExtendedCaptain) => {
+    await patchNode(`${getCaptainsRtdbPath()}/${captain.captainId}`, {
+      pendingCommission: 0,
+      canAcceptRides: true,
+      commissionStatus: 'clear',
+      lastUpdated: Date.now(),
+    });
+    await patchNode(`${RTDB_PATHS.users}/${captain.captainId}`, {
+      pendingCommission: 0,
+      canAcceptRides: true,
+      commissionStatus: 'clear',
+    });
+    setFeedback(
+      `10% commission approved & unlocked Captain ${captain.name}. New rides enabled.`
+    );
+  };
+
+  const handleUpdateSosStatus = async (
+    reqId: string,
+    status: AmbulanceRequest['status']
+  ) => {
+    await patchNode(`${RTDB_PATHS.ambulanceRequests}/${reqId}`, {
+      status,
+      updatedAt: Date.now(),
+    });
+    setFeedback(`SOS request updated to ${status}.`);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Admin Header */}
+      <section className="rounded-3xl border border-slate-200 bg-slate-900 p-6 text-white shadow-sm">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-600">
+              <ShieldCheck className="h-6 w-6" />
+            </div>
+            <div>
+              <p className="text-xs font-medium text-blue-300">
+                IIT Ropar Campus Operations
+              </p>
+              <h1 className="font-display text-2xl font-bold">Admin CRM</h1>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-800 p-1 sm:flex">
+            <button
+              type="button"
+              onClick={() => setActiveTab('laundry-catalog')}
+              className={`min-h-[40px] rounded-lg px-3 py-2 text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
+                activeTab === 'laundry-catalog'
+                  ? 'bg-white text-slate-900'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Laundry Setup
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('laundry-orders')}
+              className={`min-h-[40px] rounded-lg px-3 py-2 text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
+                activeTab === 'laundry-orders'
+                  ? 'bg-white text-slate-900'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Orders ({orders.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('captains')}
+              className={`min-h-[40px] rounded-lg px-3 py-2 text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
+                activeTab === 'captains'
+                  ? 'bg-white text-slate-900'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Rides & Drivers ({captains.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('sos-rides')}
+              className={`min-h-[40px] rounded-lg px-3 py-2 text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
+                activeTab === 'sos-rides'
+                  ? 'bg-white text-slate-900'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              SOS & Rides
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {feedback && (
+        <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+          <span>{feedback}</span>
+        </div>
+      )}
+
+      {/* TAB 1: Categories & Products Setup */}
+      {activeTab === 'laundry-catalog' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="space-y-6 lg:col-span-5">
+            <form
+              onSubmit={handleAddCategory}
+              className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4"
+            >
+              <div className="flex items-center gap-2">
+                <FolderPlus className="h-5 w-5 text-blue-700" />
+                <h2 className="font-display text-lg font-bold text-slate-900">
+                  Categories ({categoryNames.length})
+                </h2>
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  required
+                  value={newCategoryName}
+                  onChange={(e) => setNewCategoryName(e.target.value)}
+                  placeholder="New category name (e.g., Wash & Iron)"
+                  className="h-11 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                />
+                <button
+                  type="submit"
+                  disabled={addingCategory}
+                  className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60 cursor-pointer shrink-0"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Add</span>
+                </button>
+              </div>
+
+              {categories.length > 0 && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {categories.map((cat) => (
+                    <span
+                      key={cat.id || cat.name}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800"
+                    >
+                      <span>{cat.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCategory(cat)}
+                        className="text-slate-400 hover:text-red-600 cursor-pointer"
+                        aria-label={`Remove category ${cat.name}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </form>
+
+            <form
+              onSubmit={handleSaveService}
+              className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-lg font-bold text-slate-900">
+                  {editingId ? 'Edit Product' : 'Add Product to Category'}
+                </h2>
+                {editingId && (
+                  <button
+                    type="button"
+                    onClick={resetCatalogForm}
+                    className="text-xs font-semibold text-slate-500 hover:text-slate-900 cursor-pointer"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Select Category
+                </label>
+                <select
+                  required
+                  value={itemCategory}
+                  onChange={(e) => setItemCategory(e.target.value)}
+                  className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                >
+                  {categoryNames.length === 0 ? (
+                    <option value="">Add a category above first</option>
+                  ) : (
+                    categoryNames.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Product / Service Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={itemName}
+                  onChange={(e) => setItemName(e.target.value)}
+                  placeholder="e.g., Shirt, Hoodie, Bedsheet"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Unit Label
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={unitLabel}
+                    onChange={(e) => setUnitLabel(e.target.value)}
+                    placeholder="per pc / per kg"
+                    className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Price ({APP_CONFIG.currencySymbol})
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value)}
+                    className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy || categoryNames.length === 0}
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60 cursor-pointer"
+              >
+                <Plus className="h-4 w-4" />
+                <span>{editingId ? 'Save Product' : 'Add Product'}</span>
+              </button>
+            </form>
+          </div>
+
+          <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4 lg:col-span-7">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                Configured Products ({services.length})
+              </h2>
+              <Shirt className="h-5 w-5 text-slate-400" />
+            </div>
+
+            {services.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
+                No products added yet. Create a category and add products on the left.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {services.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-4 py-3.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900">
+                        {item.name}
+                      </p>
+                      <p className="text-xs text-slate-500 tabular-nums">
+                        {item.category} · {APP_CONFIG.currencySymbol}
+                        {item.price} / {item.unitLabel}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleEditClick(item)}
+                        className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        aria-label={`Edit ${item.name}`}
+                      >
+                        <Edit3 className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteService(item)}
+                        className="flex h-10 w-10 items-center justify-center rounded-xl border border-red-200 text-red-700 hover:bg-red-50 cursor-pointer"
+                        aria-label={`Delete ${item.name}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: Laundry Orders Fulfillment */}
+      {activeTab === 'laundry-orders' && (
+        <div className="space-y-4">
+          {orders.length === 0 ? (
+            <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center">
+              <ClipboardList className="mx-auto h-8 w-8 text-slate-400" />
+              <p className="mt-2 text-sm font-semibold text-slate-800">
+                No incoming laundry orders yet
+              </p>
+            </div>
+          ) : (
+            orders.map((order) => (
+              <div
+                key={order.id}
+                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+              >
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-xs text-slate-500 tabular-nums">
+                      #{order.id.slice(-6).toUpperCase()} · {order.userName} ({order.userPhone})
+                    </p>
+                    <h3 className="mt-1 font-display text-base font-bold text-slate-900">
+                      {order.hostel} · Room {order.roomNumber}
+                    </h3>
+                    <p className="mt-0.5 text-xs text-slate-600">
+                      {order.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <span className="font-mono text-base font-bold text-slate-900 tabular-nums">
+                      {APP_CONFIG.currencySymbol}
+                      {order.totalAmount}
+                    </span>
+                    <select
+                      value={order.status}
+                      onChange={(e) =>
+                        handleUpdateOrderStatus(
+                          order.id,
+                          e.target.value as LaundryOrderStatus
+                        )
+                      }
+                      className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600"
+                    >
+                      {LAUNDRY_ORDER_STATUSES.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: Rides & Drivers CRM (Register / Delete Drivers + 10% Commission Approval) */}
+      {activeTab === 'captains' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Register Driver Form */}
+          <form
+            onSubmit={handleRegisterDriver}
+            className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4 lg:col-span-5"
+          >
+            <div className="flex items-center gap-2">
+              <UserPlus className="h-5 w-5 text-blue-700" />
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                Register Driver Account
+              </h2>
+            </div>
+            <p className="text-xs text-slate-500">
+              Driver signs in on the main login screen with 10-digit Phone + Passkey.
+            </p>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">
+                Driver Full Name
+              </label>
+              <input
+                type="text"
+                required
+                value={driverName}
+                onChange={(e) => setDriverName(e.target.value)}
+                placeholder="e.g., Ramesh Kumar"
+                className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  10-Digit Phone
+                </label>
+                <input
+                  type="tel"
+                  required
+                  maxLength={10}
+                  inputMode="numeric"
+                  value={driverPhone}
+                  onChange={(e) =>
+                    setDriverPhone(e.target.value.replace(/\D/g, ''))
+                  }
+                  placeholder="9876543210"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Passkey / Password
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={4}
+                  value={driverPassword}
+                  onChange={(e) => setDriverPassword(e.target.value)}
+                  placeholder="Min 4 chars"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Vehicle Type
+                </label>
+                <select
+                  value={driverVehicleType}
+                  onChange={(e) =>
+                    setDriverVehicleType(e.target.value as VehicleTypeId)
+                  }
+                  className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                >
+                  {VEHICLE_TYPES.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Vehicle Number
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={driverVehicleNumber}
+                  onChange={(e) =>
+                    setDriverVehicleNumber(e.target.value.toUpperCase())
+                  }
+                  placeholder="PB-12-RPR-108"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={creatingDriver}
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60 cursor-pointer"
+            >
+              <UserPlus className="h-4 w-4" />
+              <span>{creatingDriver ? 'Creating Driver...' : 'Register Driver'}</span>
+            </button>
+          </form>
+
+          {/* Registered Drivers & 10% Commission Approvals */}
+          <div className="space-y-4 lg:col-span-7">
+            {captains.length === 0 ? (
+              <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center">
+                <Car className="mx-auto h-8 w-8 text-slate-400" />
+                <p className="mt-2 text-sm font-semibold text-slate-800">
+                  No Drivers registered yet under rides/captains
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {captains.map((cap) => {
+                  const locked = !cap.canAcceptRides || cap.pendingCommission > 0;
+                  const awaitingAdmin =
+                    cap.commissionStatus === 'pending_admin_approval';
+
+                  return (
+                    <div
+                      key={cap.captainId}
+                      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-xs text-slate-500">
+                            {cap.vehicleType.toUpperCase()} · {cap.vehicleNumber}
+                          </p>
+                          <h3 className="mt-0.5 font-display text-base font-bold text-slate-900">
+                            {cap.name}
+                          </h3>
+                          <p className="font-mono text-xs text-slate-600">
+                            {cap.phone}
+                          </p>
+                          {cap.fcmToken && (
+                            <p className="mt-0.5 text-[10px] font-medium text-emerald-700">
+                              FCM Token Active
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`text-[11px] font-bold ${
+                              awaitingAdmin
+                                ? 'text-blue-700'
+                                : locked
+                                  ? 'text-amber-700'
+                                  : 'text-emerald-700'
+                            }`}
+                          >
+                            {awaitingAdmin
+                              ? 'APPROVAL DUE'
+                              : locked
+                                ? 'LOCKED'
+                                : 'ACTIVE'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteDriver(cap)}
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 cursor-pointer"
+                            aria-label={`Delete driver ${cap.name}`}
+                            title="Delete Driver"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {cap.commissionPaymentRef && (
+                        <p className="rounded-xl bg-blue-50 px-3 py-1.5 font-mono text-[11px] text-blue-900">
+                          Ref: {cap.commissionPaymentRef}
+                        </p>
+                      )}
+
+                      <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 text-xs tabular-nums">
+                        <div>
+                          <p className="text-slate-500">Rides</p>
+                          <p className="font-mono font-bold text-slate-900">
+                            {cap.totalCompletedRides || 0}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-slate-500">Earnings</p>
+                          <p className="font-mono font-bold text-slate-900">
+                            {APP_CONFIG.currencySymbol}
+                            {cap.totalEarnings || 0}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-slate-500">10% Due</p>
+                          <p className="font-mono font-bold text-amber-700">
+                            {APP_CONFIG.currencySymbol}
+                            {cap.pendingCommission || 0}
+                          </p>
+                        </div>
+                      </div>
+
+                      {locked && (
+                        <button
+                          type="button"
+                          onClick={() => handleUnlockCaptain(cap)}
+                          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-slate-900 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+                        >
+                          <Unlock className="h-4 w-4" />
+                          <span>Approve 10% & Unlock Driver</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: Ambulance SOS & Live Rides Monitor */}
+      {activeTab === 'sos-rides' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                24×7 Ambulance SOS Alerts ({sosRequests.length})
+              </h2>
+              <Ambulance className="h-5 w-5 text-red-600" />
+            </div>
+
+            {sosRequests.length === 0 ? (
+              <p className="text-xs text-slate-500">No SOS alerts recorded.</p>
+            ) : (
+              <div className="space-y-3">
+                {sosRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="rounded-2xl border border-slate-200 p-4 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-bold text-slate-900">
+                          {req.emergencyType} — {req.userName}
+                        </p>
+                        <p className="text-xs text-slate-600">
+                          {req.locationText} · {req.userPhone}
+                        </p>
+                        {req.coordinates && (
+                          <p className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
+                            GPS: {req.coordinates.lat}, {req.coordinates.lng}
+                          </p>
+                        )}
+                      </div>
+                      <select
+                        value={req.status}
+                        onChange={(e) =>
+                          handleUpdateSosStatus(
+                            req.id,
+                            e.target.value as AmbulanceRequest['status']
+                          )
+                        }
+                        className="h-9 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-900"
+                      >
+                        <option value="dispatched">Dispatched</option>
+                        <option value="enroute">En Route</option>
+                        <option value="resolved">Resolved</option>
+                      </select>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                Recent Campus Rides ({rideRequestsOnly.length})
+              </h2>
+              <Car className="h-5 w-5 text-blue-700" />
+            </div>
+
+            {rideRequestsOnly.length === 0 ? (
+              <p className="text-xs text-slate-500">No rides booked yet.</p>
+            ) : (
+              <div className="space-y-3">
+                {rideRequestsOnly.slice(0, 8).map((ride) => (
+                  <div
+                    key={ride.id}
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 p-4 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-bold text-slate-900">
+                        {ride.pickupName} → {ride.dropName}
+                      </p>
+                      <p className="mt-0.5 text-slate-500">
+                        Rider: {ride.riderName}
+                        {ride.captainName ? ` · Captain: ${ride.captainName}` : ''}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="font-mono font-bold text-slate-900 tabular-nums">
+                        {APP_CONFIG.currencySymbol}
+                        {ride.fare}
+                      </span>
+                      <p className="text-[11px] font-semibold uppercase text-slate-500">
+                        {ride.status}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+};

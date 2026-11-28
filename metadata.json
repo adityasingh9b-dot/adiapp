@@ -1,0 +1,6 @@
+{
+  "name": "AdiAPP",
+  "description": "AdiAPP — IIT Ropar campus community PWA for shopping, dry clean & laundry, cab & auto rides with co-rider matching, and 24x7 emergency ambulance.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
