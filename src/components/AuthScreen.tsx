@@ -254,11 +254,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({onAuthenticated}) => {
                 One campus app for EVERYTHING!
               </h1>
               <p className="mt-4 text-sm leading-relaxed text-zinc-400">
-                Built for
+                Built for 
                 <span className="font-mono font-medium text-sky-300">
-                  IIT Ropar
+                   IIT Ropar
                 </span>{' '}
-                community.
+                 community.
               </p>
             </div>
 
