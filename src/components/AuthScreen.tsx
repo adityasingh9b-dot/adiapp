@@ -28,7 +28,7 @@ type AuthTab = 'signin' | 'register';
 const RGB = ['#4285F4', '#EA4335', '#FBBC05', '#34A853'];
 
 const HERO_ITEMS = [
-  {color: '#FBBC05', title: 'AdiMart', hint: 'Daily Grocer Store'},
+  {color: '#FBBC05', title: 'AdiMart', hint: 'Daily Grocery Store'},
   {color: '#34A853', title: 'Dry Clean & Laundry', hint: 'Hostel pickup & drop'},
   {color: '#4285F4', title: 'Cab, Auto & Co-Riders', hint: 'ride sharing'},
   {color: '#EA4335', title: '24×7 Ambulance SOS', hint: 'One-tap dial & GPS dispatch'},
@@ -246,7 +246,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({onAuthenticated}) => {
                   ))}
                 </span>
                 <p className="text-xs font-semibold tracking-wide text-emerald-200">
-                  AdiAPP: IITRPR SuperApp 🚀
+                  AdiAPP 🌍 IITRPR SuperApp 🚀
                 </p>
               </div>
 
