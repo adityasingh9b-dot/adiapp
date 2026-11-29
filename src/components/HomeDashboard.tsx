@@ -98,23 +98,24 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       {/* Hero greeting & account summary */}
       <RgbPanel surfaceClassName="p-6 sm:p-7">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-          
-            <p className={`${eyebrow} flex flex-col gap-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2`}>
-  <span>{APP_CONFIG.campusName}</span>
-  <span className="hidden sm:inline" aria-hidden="true">·</span>
-  <span>{user.email}</span>
-  <span className="hidden sm:inline" aria-hidden="true">·</span>
-  <span>{user.phone}</span>
-</p>
-            
-            <h1 className="mt-1.5 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
-              Hello, {firstName}
-            </h1>
-            <p className="mt-1 text-sm text-zinc-400">
-              Access campus shopping, dry cleaning, cab & co-rider sharing, and 24×7 emergency support.
-            </p>
-          </div>
+
+
+<div>
+  <h1 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
+    Hello, {firstName}
+  </h1>
+
+  <p className={`${eyebrow} mt-1.5 flex flex-col gap-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2`}>
+    <span className="lowercase">{user.email?.toLowerCase()}</span>
+    <span className="hidden sm:inline" aria-hidden="true">·</span>
+    <span>{user.phone}</span>
+  </p>
+
+  <p className="mt-1.5 text-sm text-zinc-400">
+    Access campus shopping, dry cleaning, cab & co-rider sharing, and 24×7 emergency support.
+  </p>
+</div>
+
 
           <div className="flex flex-wrap items-center gap-3">
             <button
