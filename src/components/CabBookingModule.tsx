@@ -1,17 +1,23 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
+  Bike,
+  CalendarClock,
   Car,
   CheckCircle2,
+  ChevronRight,
   CreditCard,
   Gavel,
   KeyRound,
   LocateFixed,
+  MapPin,
   Navigation,
   Phone,
   Search,
+  Star,
   Users,
-  XCircle,
+  X,
 } from 'lucide-react';
 import {
   APP_CONFIG,
@@ -48,12 +54,9 @@ import {
   alertOk,
   eyebrow,
   fieldCls,
-  ghostBtn,
   insetCard,
   labelCls,
   segCls,
-  stepBtnLg,
-  stepBtnSm,
 } from './RgbUi';
 
 interface CabBookingModuleProps {
@@ -78,6 +81,31 @@ function toLocalDatetimeInput(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
     d.getHours()
   )}:${pad(d.getMinutes())}`;
+}
+
+function formatInDriveDate(msOrIso: number | string): string {
+  const d = new Date(msOrIso);
+  if (Number.isNaN(d.getTime())) return 'Select schedule';
+  const weekday = d.toLocaleDateString('en-GB', {weekday: 'short'});
+  const day = d.getDate();
+  const month = d.toLocaleDateString('en-GB', {month: 'short'});
+  const time = d
+    .toLocaleTimeString('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    })
+    .toLowerCase();
+  return `${weekday}, ${day} ${month} ${time}`;
+}
+
+function formatRelativeBidTime(ts?: number): string {
+  if (!ts) return 'Just now';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return 'Just now';
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins} min ago`;
+  return `${Math.floor(mins / 60)}h ago`;
 }
 
 function getScheduleBounds(nowMs = Date.now()) {
@@ -237,6 +265,11 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   const [customDropCoords, setCustomDropCoords] = useState<Coordinates | null>(null);
   const [liveCoords, setLiveCoords] = useState<Coordinates | null>(null);
 
+  // inDrive sheet UI states
+  const [editingPickup, setEditingPickup] = useState<boolean>(false);
+  const [editingSchedule, setEditingSchedule] = useState<boolean>(false);
+  const [dropInputFocused, setDropInputFocused] = useState<boolean>(false);
+
   // Rider booking form + inDrive fare offer
   const [vehicleType, setVehicleType] = useState<VehicleTypeId>('auto');
   const [offerFareInput, setOfferFareInput] = useState<string>('');
@@ -381,7 +414,9 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   const finalPickupName = useMemo(() => {
     const typed = pickupQuery.trim();
     if (customPickupCoords) {
-      return typed ? `${typed} (${customPickupCoords.lat.toFixed(4)}, ${customPickupCoords.lng.toFixed(4)})` : 'Live GPS Pickup';
+      return typed
+        ? `${typed} (${customPickupCoords.lat.toFixed(4)}, ${customPickupCoords.lng.toFixed(4)})`
+        : 'Live GPS Pickup';
     }
     return typed || 'Selected Pickup';
   }, [pickupQuery, customPickupCoords]);
@@ -389,7 +424,9 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   const finalDropName = useMemo(() => {
     const typed = dropQuery.trim();
     if (customDropCoords) {
-      return typed ? `${typed} (${customDropCoords.lat.toFixed(4)}, ${customDropCoords.lng.toFixed(4)})` : 'Selected Drop';
+      return typed
+        ? `${typed} (${customDropCoords.lat.toFixed(4)}, ${customDropCoords.lng.toFixed(4)})`
+        : 'Selected Drop';
     }
     return typed || 'Selected Drop';
   }, [dropQuery, customDropCoords]);
@@ -426,6 +463,23 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     const next = Math.max(10, riderOfferFare + delta);
     setOfferFareInput(String(next));
   };
+
+  // Preset popular locations with live calculated km from current pickup
+  const popularDestinationsWithKm = useMemo(
+    () =>
+      CAMPUS_LOCATIONS.filter(
+        (loc) => loc.name.toLowerCase() !== pickupQuery.trim().toLowerCase()
+      )
+        .slice(0, 5)
+        .map((loc) => ({
+          ...loc,
+          km: calculateHaversineKm(effectivePickupCoords, {
+            lat: loc.lat,
+            lng: loc.lng,
+          }),
+        })),
+    [pickupQuery, effectivePickupCoords]
+  );
 
   // Active rider ride
   const activeRiderRide = useMemo(
@@ -548,6 +602,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
         setCustomPickupCoords(coords);
         setPickupQuery(`Current GPS (${coords.lat}, ${coords.lng})`);
         setPickupSuggestions([]);
+        setEditingPickup(false);
         setActionMessage('Live GPS coordinates locked as pickup.');
       },
       () => {
@@ -956,47 +1011,52 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
       (!captainProfile.canAcceptRides || (captainProfile.pendingCommission || 0) > 0)
   );
 
-  return (
-    <div className="space-y-6 [color-scheme:dark]">
-      {/* Module header */}
-      <RgbPanel
-        glow={false}
-        surfaceClassName="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between"
-      >
-        <div>
-          <p className={eyebrow}>
-            {isCaptainRole
-              ? `${captainVehicleType.toUpperCase()} Ride Offers · Counter-Bidding · 1s Live GPS · 10% Fee Model`
-              : 'Advance Booking · Tomorrow to +1 Month · Free Place Search'}
-          </p>
-          <h1 className="mt-1 font-display text-2xl font-bold text-white">
-            {isCaptainRole
-              ? `Captain Ride Console (${captainVehicleType.toUpperCase()})`
-              : 'Cab, Auto & Co-Rider Hub'}
-          </h1>
-        </div>
+  const renderVehicleBadgeIcon = (id: VehicleTypeId) => {
+    if (id === 'bike') {
+      return <Bike className="h-5 w-5 text-[#c6ff00]" />;
+    }
+    return <Car className="h-5 w-5 text-[#c6ff00]" />;
+  };
 
-        {!isCaptainRole && (
-          <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-black/60 p-1 sm:w-80">
+  return (
+    <div className="space-y-4 [color-scheme:dark]">
+      {/* Compact Top Mode Switcher for Rider (Cab / Co-Riders) */}
+      {!isCaptainRole && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#18191b] px-3 py-2">
+          <div className="flex items-center gap-2 pl-1">
+            <span className="h-2 w-2 rounded-full bg-[#c6ff00]" />
+            <span className="text-xs font-semibold text-zinc-300">
+              {activeRiderRide ? 'Choose a driver' : 'City & Intercity Ride'}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#0e0f10] p-1">
             <button
               type="button"
               onClick={() => setModuleTab('book')}
-              className={segCls(moduleTab === 'book')}
+              className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                moduleTab === 'book'
+                  ? 'bg-[#2a2c30] text-white'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
             >
-              <Car className="h-4 w-4" />
-              <span>Cab / Auto</span>
+              <Car className="h-3.5 w-3.5 text-[#c6ff00]" />
+              <span>Ride</span>
             </button>
             <button
               type="button"
               onClick={() => setModuleTab('coriders')}
-              className={segCls(moduleTab === 'coriders')}
+              className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                moduleTab === 'coriders'
+                  ? 'bg-[#2a2c30] text-white'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
             >
-              <Users className="h-4 w-4" />
+              <Users className="h-3.5 w-3.5 text-[#c6ff00]" />
               <span>Co-Riders (±2h)</span>
             </button>
           </div>
-        )}
-      </RgbPanel>
+        </div>
+      )}
 
       {actionMessage && (
         <div className={alertOk}>
@@ -1020,210 +1080,283 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
             defaultTimeMs={new Date(departureInput).getTime() || scheduleBounds.minMs}
           />
         </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Left panel: rider booking OR captain console */}
-          <div className="space-y-4 lg:col-span-5">
-            {!isCaptainRole ? (
-              activeRiderRide ? (
-                <RgbPanel surfaceClassName="space-y-5 p-6">
-                  <div className="flex items-start justify-between gap-3">
+      ) : !isCaptainRole ? (
+        /* ================= RIDER UI: INDRIVE DARK SHEET + LIVE MAP ================= */
+        activeRiderRide ? (
+          /* SCREEN 2: INDRIVE "CHOOSE A DRIVER" / ACTIVE TRIP VIEW */
+          <div className="mx-auto max-w-xl overflow-hidden rounded-[28px] border border-white/10 bg-[#0d0e10] shadow-2xl">
+            {/* Top Bar */}
+            <div className="flex items-center justify-between border-b border-white/10 bg-[#141518] px-5 py-4">
+              <div>
+                <h2 className="font-display text-lg font-bold text-white">
+                  {activeRiderRide.status === 'searching'
+                    ? 'Choose a driver'
+                    : activeRiderRide.status === 'accepted'
+                    ? 'Driver on the way'
+                    : 'Trip in progress'}
+                </h2>
+                <p className="mt-0.5 truncate text-xs text-zinc-400">
+                  {activeRiderRide.pickupName} → {activeRiderRide.dropName}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#c6ff00]/30 bg-[#c6ff00]/10 px-3 py-1.5 text-right">
+                <span className="block text-[10px] font-medium uppercase tracking-wider text-[#c6ff00]">
+                  Start OTP
+                </span>
+                <span className="font-mono text-base font-bold tracking-widest text-white">
+                  {activeRiderRide.otp}
+                </span>
+              </div>
+            </div>
+
+            {/* Compact Live Map Strip */}
+            <div className="relative h-44 w-full overflow-hidden border-b border-white/10 [&_.leaflet-container]:bg-zinc-950 [&_.leaflet-tile-pane]:invert [&_.leaflet-tile-pane]:hue-rotate-180">
+              <LeafletMap
+                pickup={mapPickup}
+                pickupLabel={activeRiderRide.pickupName}
+                drop={mapDrop}
+                dropLabel={activeRiderRide.dropName}
+                captain={mapCaptain}
+                captainLabel={
+                  activeRiderRide.captainName
+                    ? `Captain ${activeRiderRide.captainName}`
+                    : 'Captain'
+                }
+                heightClass="h-44"
+              />
+              {activeRiderRide.captainCoords && (
+                <div className="absolute bottom-2.5 left-3 z-[400] rounded-full border border-white/15 bg-[#18191b]/95 px-3 py-1 font-mono text-[11px] text-[#c6ff00] backdrop-blur">
+                  Live GPS: {activeRiderRide.captainCoords.lat.toFixed(4)},{' '}
+                  {activeRiderRide.captainCoords.lng.toFixed(4)}
+                </div>
+              )}
+            </div>
+
+            {/* Driver Bids / Active Driver Card Area */}
+            <div className="space-y-3 bg-[#0d0e10] p-4">
+              {activeRiderRide.status === 'searching' ? (
+                <>
+                  {/* Rider's current offer pill with quick raise/lower */}
+                  <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-[#1c1d20] px-4 py-3">
                     <div>
-                      <p className="text-xs font-semibold uppercase tracking-wide text-sky-300">
-                        {activeRiderRide.status === 'searching' && 'Waiting for Captain Offers'}
-                        {activeRiderRide.status === 'accepted' && 'Captain En Route to Pickup'}
-                        {activeRiderRide.status === 'ongoing' && 'Trip In Progress · 1s Live GPS'}
-                      </p>
-                      <h2 className="mt-1 font-display text-lg font-bold text-white">
-                        {activeRiderRide.pickupName} → {activeRiderRide.dropName}
-                      </h2>
-                      {activeRiderRide.captainCoords && (
-                        <p className="mt-1 font-mono text-[11px] text-emerald-300 tabular-nums">
-                          Live Captain: {activeRiderRide.captainCoords.lat.toFixed(5)},{' '}
-                          {activeRiderRide.captainCoords.lng.toFixed(5)}
-                        </p>
-                      )}
-                    </div>
-                    <div className="text-right">
-                      <p className="text-[11px] font-medium text-zinc-500">
-                        {activeRiderRide.status === 'searching' ? 'Your Offer' : 'Agreed Fare'}
-                      </p>
+                      <p className="text-[11px] text-zinc-400">Your current offer</p>
                       <p className="font-mono text-xl font-bold text-white tabular-nums">
                         {APP_CONFIG.currencySymbol}
                         {activeRiderRide.fare}
                       </p>
                     </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleUpdateRiderOffer(activeRiderRide, activeRiderRide.fare - 5)
+                        }
+                        className="h-9 cursor-pointer rounded-xl bg-[#2a2c30] px-3.5 text-xs font-bold text-white hover:bg-[#35383d]"
+                      >
+                        -5
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleUpdateRiderOffer(activeRiderRide, activeRiderRide.fare + 5)
+                        }
+                        className="h-9 cursor-pointer rounded-xl bg-[#c6ff00] px-3.5 text-xs font-bold text-black hover:bg-[#d4ff33]"
+                      >
+                        +5 Raise
+                      </button>
+                    </div>
                   </div>
 
-                  {activeRiderRide.status === 'searching' && (
-                    <div className={`flex items-center justify-between px-4 py-2.5 ${insetCard}`}>
-                      <span className="text-xs font-semibold text-zinc-300">Adjust Offer</span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleUpdateRiderOffer(activeRiderRide, activeRiderRide.fare - 5)
-                          }
-                          className={stepBtnSm}
-                        >
-                          -5
-                        </button>
-                        <span className="min-w-[54px] text-center font-mono text-sm font-bold text-white tabular-nums">
-                          {APP_CONFIG.currencySymbol}
-                          {activeRiderRide.fare}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleUpdateRiderOffer(activeRiderRide, activeRiderRide.fare + 5)
-                          }
-                          className={stepBtnSm}
-                        >
-                          +5
-                        </button>
-                      </div>
+                  {/* Driver Offer Cards (inDrive style) */}
+                  {activeRiderBids.length === 0 ? (
+                    <div className="rounded-2xl border border-white/10 bg-[#1c1d20] p-6 text-center">
+                      <div className="mx-auto mb-2.5 h-2 w-24 animate-pulse rounded-full bg-[#c6ff00]/60" />
+                      <p className="text-sm font-semibold text-white">
+                        Sending your offer to nearby {activeRiderRide.vehicleType.toUpperCase()} drivers...
+                      </p>
+                      <p className="mt-1 text-xs text-zinc-400">
+                        {formatInDriveDate(activeRiderRide.departureTimestamp)} ·{' '}
+                        {activeRiderRide.distanceKm} km
+                      </p>
                     </div>
-                  )}
-
-                  {activeRiderRide.status === 'searching' && (
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <h3 className="text-xs font-bold uppercase tracking-wide text-zinc-300">
-                          Captain Bids ({activeRiderBids.length})
-                        </h3>
-                        <span className="text-[11px] text-zinc-500">Sorted by lowest fare</span>
-                      </div>
-
-                      {activeRiderBids.length === 0 ? (
-                        <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] p-4 text-center text-xs text-zinc-500">
-                          No counter-offers yet. Captains can accept your offer or send a bid.
-                        </div>
-                      ) : (
-                        <div className="space-y-2.5">
-                          {activeRiderBids.map((bid) => (
-                            <div
-                              key={bid.captainId}
-                              className="space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <div>
-                                  <p className="text-sm font-bold text-white">
-                                    {bid.captainName} · {bid.captainVehicleNumber}
-                                  </p>
-                                  <p className="text-[11px] text-zinc-500">
-                                    {bid.vehicleType.toUpperCase()}
-                                    {bid.etaMinutes ? ` · ~${bid.etaMinutes} min away` : ''}
-                                  </p>
-                                </div>
-                                <span className="font-mono text-base font-bold text-sky-300 tabular-nums">
-                                  {APP_CONFIG.currencySymbol}
-                                  {bid.offeredFare}
-                                </span>
-                              </div>
-                              <div className="grid grid-cols-2 gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => handleRiderAcceptBid(activeRiderRide, bid)}
-                                  className="h-9 cursor-pointer rounded-xl bg-emerald-500 text-xs font-semibold text-black hover:bg-emerald-400"
-                                >
-                                  Accept {APP_CONFIG.currencySymbol}
-                                  {bid.offeredFare}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRiderDeclineBid(activeRiderRide, bid)}
-                                  className={`${ghostBtn} h-9 gap-1`}
-                                >
-                                  <XCircle className="h-3.5 w-3.5" />
-                                  <span>Decline</span>
-                                </button>
-                              </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {activeRiderBids.map((bid) => (
+                        <div
+                          key={bid.captainId}
+                          className="space-y-3 rounded-2xl bg-[#1f2023] p-4 shadow-lg"
+                        >
+                          <div className="flex items-start justify-between">
+                            <div>
+                              <p className="font-display text-2xl font-bold text-white tabular-nums">
+                                {APP_CONFIG.currencySymbol}
+                                {bid.offeredFare.toLocaleString('en-IN')}
+                              </p>
+                              <p className="mt-1 text-sm font-semibold text-zinc-200">
+                                {formatInDriveDate(activeRiderRide.departureTimestamp)}
+                              </p>
                             </div>
-                          ))}
+                            {bid.etaMinutes && (
+                              <span className="rounded-lg bg-white/10 px-2.5 py-1 text-xs font-semibold text-zinc-200">
+                                ~{bid.etaMinutes} min
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-3">
+                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-zinc-700 to-zinc-800 text-sm font-bold text-white ring-1 ring-white/15">
+                              {bid.captainName.slice(0, 1).toUpperCase()}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="truncate text-sm font-bold text-white">
+                                  {bid.captainName}
+                                </span>
+                                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                                <span className="text-xs font-semibold text-zinc-200">5.0</span>
+                                <span className="text-xs text-zinc-400">(Verified)</span>
+                              </div>
+                              <p className="truncate text-xs text-zinc-300">
+                                {bid.vehicleType.toUpperCase()} · {bid.captainVehicleNumber}
+                              </p>
+                            </div>
+                          </div>
+
+                          <p className="text-xs text-zinc-400">
+                            {formatRelativeBidTime(bid.updatedAt || bid.createdAt)}
+                          </p>
+
+                          <div className="grid grid-cols-2 gap-2.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => handleRiderDeclineBid(activeRiderRide, bid)}
+                              className="h-11 cursor-pointer rounded-xl bg-[#2f3034] text-sm font-semibold text-white transition hover:bg-[#3a3b40]"
+                            >
+                              Decline
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRiderAcceptBid(activeRiderRide, bid)}
+                              className="h-11 cursor-pointer rounded-xl bg-[#c6ff00] text-sm font-bold text-black transition hover:bg-[#d4ff33]"
+                            >
+                              Accept
+                            </button>
+                          </div>
                         </div>
-                      )}
+                      ))}
                     </div>
                   )}
-
-                  <div className="flex items-center justify-between rounded-2xl border border-sky-400/30 bg-sky-500/10 px-4 py-3">
-                    <div className="flex items-center gap-2.5">
-                      <KeyRound className="h-5 w-5 text-sky-300" />
-                      <div>
-                        <p className="text-xs font-semibold text-sky-100">Ride Start OTP</p>
-                        <p className="text-[11px] text-sky-300/80">Share this code with your Captain</p>
-                      </div>
-                    </div>
-                    <span className="rgb-shell-text font-mono text-2xl font-bold tracking-widest tabular-nums">
-                      {activeRiderRide.otp}
-                    </span>
-                  </div>
-
-                  {activeRiderRide.captainName && (
-                    <div className={`flex items-center justify-between px-4 py-3 ${insetCard}`}>
-                      <div>
-                        <p className="text-xs text-zinc-500">Assigned Captain</p>
-                        <p className="text-sm font-bold text-white">
-                          {activeRiderRide.captainName} · {activeRiderRide.captainVehicleNumber}
-                        </p>
-                      </div>
-                      {activeRiderRide.captainPhone && (
-                        <a
-                          href={`tel:${activeRiderRide.captainPhone}`}
-                          className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/15"
-                        >
-                          <Phone className="h-3.5 w-3.5" />
-                          <span>Call</span>
-                        </a>
-                      )}
-                    </div>
-                  )}
-
-                  {activeRiderRide.status === 'searching' && (
-                    <button
-                      type="button"
-                      onClick={() => handleCancelRide(activeRiderRide.id)}
-                      className="h-11 w-full cursor-pointer rounded-xl border border-red-400/30 bg-red-500/10 text-xs font-semibold text-red-300 hover:bg-red-500/20"
-                    >
-                      Cancel Ride Request
-                    </button>
-                  )}
-                </RgbPanel>
+                </>
               ) : (
-                <RgbPanel tag="form" onSubmit={handleBookRide} surfaceClassName="space-y-4 p-6">
+                /* Assigned Captain Card once accepted/ongoing */
+                <div className="space-y-3 rounded-2xl bg-[#1f2023] p-4">
                   <div className="flex items-center justify-between">
-                    <h2 className="font-display text-lg font-bold text-white">Offer Your Fare</h2>
-                    <button
-                      type="button"
-                      onClick={handleUseCurrentGps}
-                      className={`${ghostBtn} min-h-[36px]`}
-                    >
-                      <LocateFixed className="h-3.5 w-3.5 text-sky-300" />
-                      <span>Use GPS</span>
-                    </button>
+                    <div>
+                      <p className="text-xs text-zinc-400">Agreed Fare</p>
+                      <p className="font-mono text-2xl font-bold text-white">
+                        {APP_CONFIG.currencySymbol}
+                        {activeRiderRide.fare}
+                      </p>
+                    </div>
+                    {activeRiderRide.captainPhone && (
+                      <a
+                        href={`tel:${activeRiderRide.captainPhone}`}
+                        className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#c6ff00] px-4 text-sm font-bold text-black hover:bg-[#d4ff33]"
+                      >
+                        <Phone className="h-4 w-4" />
+                        <span>Call Driver</span>
+                      </a>
+                    )}
                   </div>
+                  <div className="border-t border-white/10 pt-3">
+                    <p className="text-sm font-bold text-white">
+                      {activeRiderRide.captainName} · {activeRiderRide.captainVehicleNumber}
+                    </p>
+                    <p className="mt-0.5 text-xs text-zinc-400">
+                      Share OTP <strong className="text-[#c6ff00]">{activeRiderRide.otp}</strong> with your driver to start the trip.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
 
-                  {/* Free Pickup Search Input */}
-                  <div>
-                    <label className={labelCls}>Pickup Location (Search Any Place)</label>
-                    <div className="relative mt-1.5">
-                      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+            {/* Bottom inDrive Footer Bar */}
+            {activeRiderRide.status === 'searching' && (
+              <div className="rounded-t-2xl bg-[#18191b] px-4 pb-5 pt-3">
+                <div className="mx-auto mb-2.5 h-1 w-9 rounded-full bg-zinc-600" />
+                <p className="text-center text-sm font-semibold text-white">
+                  Drivers can offer different fare and pickup time
+                </p>
+                <div className="my-3.5 h-[2px] w-full bg-gradient-to-r from-transparent via-[#c6ff00] to-transparent" />
+                <button
+                  type="button"
+                  onClick={() => handleCancelRide(activeRiderRide.id)}
+                  className="h-12 w-full cursor-pointer rounded-xl bg-[#27282c] text-sm font-semibold text-[#ff6b6b] transition hover:bg-[#313238]"
+                >
+                  Cancel request
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          /* SCREEN 1: INDRIVE MAP + FLOATING PICKUP PILL + DARK BOTTOM SHEET */
+          <div className="mx-auto max-w-2xl overflow-hidden rounded-[28px] border border-white/10 bg-[#141518] shadow-2xl">
+            {/* Map Section with Floating Top Pickup Card & GPS Button */}
+            <div className="relative h-72 w-full sm:h-80 [&_.leaflet-container]:bg-zinc-950 [&_.leaflet-tile-pane]:invert [&_.leaflet-tile-pane]:hue-rotate-180">
+              <LeafletMap
+                pickup={mapPickup}
+                pickupLabel={finalPickupName}
+                drop={mapDrop}
+                dropLabel={finalDropName}
+                captain={mapCaptain}
+                captainLabel="Captain"
+                heightClass="h-72 sm:h-80"
+              />
+
+              {/* Floating Top Pickup Card */}
+              <div className="absolute left-3 right-3 top-3 z-[450] mx-auto max-w-md">
+                {!editingPickup ? (
+                  <button
+                    type="button"
+                    onClick={() => setEditingPickup(true)}
+                    className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl bg-[#1c1d20]/95 px-4 py-3 text-left shadow-xl ring-1 ring-white/10 backdrop-blur transition hover:bg-[#232529]"
+                  >
+                    <div className="min-w-0">
+                      <span className="block text-[11px] font-medium text-zinc-400">
+                        Pickup point
+                      </span>
+                      <span className="block truncate text-sm font-bold text-white">
+                        {pickupQuery || 'Set pickup location'}
+                      </span>
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" />
+                  </button>
+                ) : (
+                  <div className="space-y-2 rounded-2xl bg-[#1c1d20] p-3 shadow-2xl ring-1 ring-white/15">
+                    <div className="flex items-center gap-2">
+                      <Search className="h-4 w-4 shrink-0 text-[#c6ff00]" />
                       <input
                         type="text"
+                        autoFocus
                         value={pickupQuery}
                         onChange={(e) => {
                           setPickupQuery(e.target.value);
                           setCustomPickupCoords(null);
                         }}
-                        placeholder="Type pickup place, hostel, landmark, or address..."
-                        className={`${fieldCls} pl-10`}
+                        placeholder="Search pickup point..."
+                        className="w-full bg-transparent text-sm font-semibold text-white outline-none placeholder:text-zinc-500"
                       />
+                      <button
+                        type="button"
+                        onClick={() => setEditingPickup(false)}
+                        className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
                     </div>
-                    <p className="mt-1 font-mono text-[11px] text-zinc-500 tabular-nums">
-                      Lat: {effectivePickupCoords.lat.toFixed(5)} · Lng:{' '}
-                      {effectivePickupCoords.lng.toFixed(5)}
-                    </p>
+
                     {pickupSuggestions.length > 0 && (
-                      <div className="mt-1.5 max-h-44 overflow-y-auto rounded-xl border border-white/15 bg-zinc-950 p-1 shadow-xl">
+                      <div className="max-h-40 overflow-y-auto border-t border-white/10 pt-1.5">
                         {pickupSuggestions.map((item) => (
                           <button
                             key={`${item.lat}-${item.lng}-${item.displayName}`}
@@ -1232,11 +1365,12 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                               setPickupQuery(item.shortName);
                               setCustomPickupCoords({lat: item.lat, lng: item.lng});
                               setPickupSuggestions([]);
+                              setEditingPickup(false);
                             }}
-                            className="block w-full cursor-pointer rounded-lg px-3 py-2 text-left text-xs text-zinc-200 hover:bg-white/10"
+                            className="block w-full cursor-pointer rounded-lg px-2.5 py-1.5 text-left hover:bg-white/10"
                           >
-                            <p className="font-semibold text-white">{item.shortName}</p>
-                            <p className="truncate text-[11px] text-zinc-400">
+                            <p className="text-xs font-semibold text-white">{item.shortName}</p>
+                            <p className="truncate text-[10px] text-zinc-400">
                               {item.displayName}
                             </p>
                           </button>
@@ -1244,105 +1378,161 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                       </div>
                     )}
                   </div>
+                )}
+              </div>
 
-                  {/* Free Drop Search Input */}
+              {/* Floating GPS Re-Center Button (bottom-right of map) */}
+              <button
+                type="button"
+                onClick={handleUseCurrentGps}
+                title="Use current GPS location"
+                className="absolute bottom-4 right-4 z-[450] flex h-11 w-11 cursor-pointer items-center justify-center rounded-2xl bg-[#1c1d20]/95 text-white shadow-xl ring-1 ring-white/15 transition hover:bg-[#2a2c30]"
+              >
+                <Navigation className="h-4 w-4 text-[#c6ff00]" />
+              </button>
+            </div>
+
+            {/* Schedule & Destination Banner Strip (inDrive City-to-City style strip) */}
+            <div className="border-y border-white/10 bg-[#1f2023] px-4 py-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2a2c30] text-[#c6ff00]">
+                    <CalendarClock className="h-5 w-5" />
+                  </div>
                   <div>
-                    <label className={labelCls}>Drop Destination (Search Any Place)</label>
-                    <div className="relative mt-1.5">
-                      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-                      <input
-                        type="text"
-                        value={dropQuery}
-                        onChange={(e) => {
-                          setDropQuery(e.target.value);
-                          setCustomDropCoords(null);
-                        }}
-                        placeholder="Type drop destination, market, station, or place..."
-                        className={`${fieldCls} pl-10`}
-                      />
-                    </div>
-                    <p className="mt-1 font-mono text-[11px] text-zinc-500 tabular-nums">
-                      Lat: {effectiveDropCoords.lat.toFixed(5)} · Lng:{' '}
-                      {effectiveDropCoords.lng.toFixed(5)}
-                    </p>
-                    {dropSuggestions.length > 0 && (
-                      <div className="mt-1.5 max-h-44 overflow-y-auto rounded-xl border border-white/15 bg-zinc-950 p-1 shadow-xl">
-                        {dropSuggestions.map((item) => (
-                          <button
-                            key={`${item.lat}-${item.lng}-${item.displayName}`}
-                            type="button"
-                            onClick={() => {
-                              setDropQuery(item.shortName);
-                              setCustomDropCoords({lat: item.lat, lng: item.lng});
-                              setDropSuggestions([]);
-                            }}
-                            className="block w-full cursor-pointer rounded-lg px-3 py-2 text-left text-xs text-zinc-200 hover:bg-white/10"
-                          >
-                            <p className="font-semibold text-white">{item.shortName}</p>
-                            <p className="truncate text-[11px] text-zinc-400">
-                              {item.displayName}
-                            </p>
-                          </button>
-                        ))}
+                    <p className="text-[11px] font-medium text-zinc-400">Scheduled</p>
+                    <button
+                      type="button"
+                      onClick={() => setEditingSchedule((prev) => !prev)}
+                      className="cursor-pointer text-left text-xs font-bold text-[#c6ff00] hover:underline"
+                    >
+                      {editingSchedule ? 'Done' : 'Change time'}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setEditingSchedule((prev) => !prev)}
+                  className="cursor-pointer text-right"
+                >
+                  <p className="text-sm font-bold text-white">
+                    {formatInDriveDate(departureInput)}
+                  </p>
+                  <p className="flex items-center justify-end gap-1 text-xs font-medium text-zinc-300">
+                    <ArrowRight className="h-3 w-3 text-[#c6ff00]" />
+                    <span className="max-w-[180px] truncate">
+                      {dropQuery.trim() || 'Select destination'}
+                    </span>
+                  </p>
+                </button>
+              </div>
+
+              {editingSchedule && (
+                <div className="mt-3 border-t border-white/10 pt-3">
+                  <input
+                    type="datetime-local"
+                    min={scheduleBounds.minInput}
+                    max={scheduleBounds.maxInput}
+                    value={departureInput}
+                    onChange={(e) => setDepartureInput(e.target.value)}
+                    className={fieldCls}
+                  />
+                  <p className="mt-1 text-[11px] text-zinc-400">
+                    Available window: starting tomorrow up to 1 month ahead.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Bottom Sheet Form */}
+            <form onSubmit={handleBookRide} className="space-y-4 bg-[#18191b] p-4 sm:p-5">
+              {/* Grab Handle */}
+              <div className="mx-auto h-1 w-9 rounded-full bg-zinc-600" />
+
+              {/* Horizontal Vehicle Selector Strip */}
+              <div className="flex gap-2.5 overflow-x-auto pb-1">
+                {VEHICLE_TYPES.map((v) => {
+                  const vFare = estimateFare(distanceKm, v.id);
+                  const active = vehicleType === v.id;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => {
+                        setVehicleType(v.id);
+                        setFareManuallyEdited(false);
+                      }}
+                      className={`flex min-w-[104px] shrink-0 cursor-pointer flex-col items-start rounded-2xl px-3 py-2.5 text-left transition ${
+                        active
+                          ? 'bg-[#2a2c31] ring-2 ring-[#c6ff00]'
+                          : 'bg-[#212226] opacity-80 hover:opacity-100'
+                      }`}
+                    >
+                      <div className="flex w-full items-center justify-between">
+                        {renderVehicleBadgeIcon(v.id)}
+                        <span className="font-mono text-[11px] font-bold text-zinc-300">
+                          {APP_CONFIG.currencySymbol}
+                          {vFare}
+                        </span>
                       </div>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className={labelCls}>Select Vehicle</label>
-                    <div className="mt-1.5 grid grid-cols-2 gap-2">
-                      {VEHICLE_TYPES.map((v) => {
-                        const vFare = estimateFare(distanceKm, v.id);
-                        const active = vehicleType === v.id;
-                        return (
-                          <button
-                            key={v.id}
-                            type="button"
-                            onClick={() => {
-                              setVehicleType(v.id);
-                              setFareManuallyEdited(false);
-                            }}
-                            className={`flex cursor-pointer flex-col rounded-xl border p-3 text-left transition ${
-                              active
-                                ? 'border-sky-400/60 bg-sky-500/10 shadow-[0_0_22px_-10px_rgba(66,133,244,0.9)]'
-                                : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.05]'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-bold text-white">{v.label}</span>
-                              <span className="font-mono text-xs font-bold text-sky-300 tabular-nums">
-                                ~{APP_CONFIG.currencySymbol}
-                                {vFare}
-                              </span>
-                            </div>
-                            <span className="mt-1 text-[11px] text-zinc-500">
-                              {v.etaMinutes} min · {v.capacity} seats
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5 rounded-2xl border border-sky-400/25 bg-sky-500/5 p-3.5">
-                    <div className="flex items-center justify-between">
-                      <label className="text-xs font-bold text-zinc-100">
-                        Your Fare Offer ({APP_CONFIG.currencySymbol} · Adjustable)
-                      </label>
-                      <span className="text-[11px] text-zinc-500 tabular-nums">
-                        Est: {APP_CONFIG.currencySymbol}
-                        {estimatedFare} · {distanceKm} km
+                      <span className="mt-2 text-xs font-bold text-white">{v.label}</span>
+                      <span className="text-[10px] text-zinc-400">
+                        {v.etaMinutes}m · {v.capacity} seats
                       </span>
-                    </div>
+                    </button>
+                  );
+                })}
+              </div>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => adjustRiderOffer(-5)}
-                        className={stepBtnLg}
-                      >
-                        -5
-                      </button>
+              {/* inDrive "Where to & for how much?" Combined Search + Fare Pill */}
+              <div className="space-y-2.5 rounded-2xl bg-[#25262a] p-3 ring-1 ring-white/10">
+                <div className="flex items-center gap-2.5">
+                  <Search className="h-5 w-5 shrink-0 text-zinc-300" />
+                  <input
+                    type="text"
+                    value={dropQuery}
+                    onFocus={() => setDropInputFocused(true)}
+                    onBlur={() => window.setTimeout(() => setDropInputFocused(false), 180)}
+                    onChange={(e) => {
+                      setDropQuery(e.target.value);
+                      setCustomDropCoords(null);
+                    }}
+                    placeholder="Where to & for how much?"
+                    className="w-full bg-transparent text-base font-semibold text-white outline-none placeholder:text-zinc-400"
+                  />
+                  {dropQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDropQuery('');
+                        setCustomDropCoords(null);
+                      }}
+                      className="rounded-lg p-1 text-zinc-400 hover:text-white"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Inline Adjustable Fare Row */}
+                <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-2.5">
+                  <span className="text-xs font-medium text-zinc-400">
+                    Your fare ({distanceKm} km · est {APP_CONFIG.currencySymbol}
+                    {estimatedFare})
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => adjustRiderOffer(-5)}
+                      className="h-8 cursor-pointer rounded-lg bg-[#18191b] px-2.5 text-xs font-bold text-zinc-200 hover:bg-black"
+                    >
+                      -5
+                    </button>
+                    <div className="flex items-center rounded-lg bg-[#18191b] px-2.5 py-1 ring-1 ring-[#c6ff00]/40">
+                      <span className="font-mono text-sm font-bold text-[#c6ff00]">
+                        {APP_CONFIG.currencySymbol}
+                      </span>
                       <input
                         type="number"
                         min={10}
@@ -1352,293 +1542,357 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                           setFareManuallyEdited(true);
                           setOfferFareInput(e.target.value);
                         }}
-                        className="h-11 w-full rounded-xl border border-sky-400/40 bg-black/60 px-3 text-center font-mono text-base font-bold text-white outline-none focus:border-sky-300 focus:ring-2 focus:ring-sky-400/15"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => adjustRiderOffer(5)}
-                        className={stepBtnLg}
-                      >
-                        +5
-                      </button>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className={labelCls}>
-                      Departure Date & Time (Tomorrow to +1 Month)
-                    </label>
-                    <input
-                      type="datetime-local"
-                      min={scheduleBounds.minInput}
-                      max={scheduleBounds.maxInput}
-                      value={departureInput}
-                      onChange={(e) => setDepartureInput(e.target.value)}
-                      className={`mt-1.5 ${fieldCls}`}
-                    />
-                    <p className="mt-1 text-[11px] text-zinc-500">
-                      Available window: starting tomorrow up to 1 month ahead.
-                    </p>
-                  </div>
-
-                  <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs font-medium text-zinc-300">
-                    <input
-                      type="checkbox"
-                      checked={allowSharing}
-                      onChange={(e) => setAllowSharing(e.target.checked)}
-                      className="h-4 w-4 rounded accent-sky-500"
-                    />
-                    <span>List ride in Nearby Co-Riders (±2h) to split fare</span>
-                  </label>
-
-                  <button
-                    type="submit"
-                    disabled={bookingBusy}
-                    className="rgb-shell-btn flex h-12 w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold disabled:opacity-60"
-                  >
-                    <Navigation className="h-4 w-4" />
-                    <span>
-                      {bookingBusy
-                        ? 'Posting Offer...'
-                        : `Post Offer · ${APP_CONFIG.currencySymbol}${riderOfferFare} (${selectedVehicleConfig.label})`}
-                    </span>
-                  </button>
-                </RgbPanel>
-              )
-            ) : (
-              /* Captain console */
-              <div className="space-y-4">
-                {isCaptainLocked && captainProfile ? (
-                  <RgbPanel tag="form" onSubmit={handleClearCommission} surfaceClassName="space-y-4 p-6">
-                    <div className="flex items-start gap-3">
-                      <AlertTriangle className="h-6 w-6 shrink-0 text-amber-300" />
-                      <div>
-                        <h2 className="font-display text-lg font-bold text-white">
-                          10% Commission Due · Admin Approval Required
-                        </h2>
-                        <p className="mt-1 text-xs leading-relaxed text-zinc-400">
-                          Submit your 10% platform commission below, then wait for Admin CRM approval to unlock new rides.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className={`flex items-center justify-between px-4 py-3 ${insetCard} border-amber-400/25`}>
-                      <span className="text-xs font-semibold text-zinc-400">Pending 10% Commission</span>
-                      <span className="font-mono text-xl font-bold text-amber-300 tabular-nums">
-                        {APP_CONFIG.currencySymbol}
-                        {captainProfile.pendingCommission}
-                      </span>
-                    </div>
-
-                    <div>
-                      <label className={labelCls}>UPI / Payment Reference ID</label>
-                      <input
-                        type="text"
-                        value={upiReference}
-                        onChange={(e) => setUpiReference(e.target.value)}
-                        placeholder="UPI Ref / Payment ID"
-                        className={`mt-1.5 ${fieldCls} font-mono`}
+                        className="w-14 bg-transparent text-center font-mono text-sm font-bold text-white outline-none"
                       />
                     </div>
-
                     <button
-                      type="submit"
-                      disabled={captainBusy}
-                      className="rgb-shell-btn flex h-12 w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold disabled:opacity-60"
+                      type="button"
+                      onClick={() => adjustRiderOffer(5)}
+                      className="h-8 cursor-pointer rounded-lg bg-[#18191b] px-2.5 text-xs font-bold text-zinc-200 hover:bg-black"
                     >
-                      <CreditCard className="h-4 w-4" />
-                      <span>
-                        {captainBusy
-                          ? 'Submitting...'
-                          : `Pay 10% Commission (${APP_CONFIG.currencySymbol}${captainProfile.pendingCommission})`}
+                      +5
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Autocomplete Results OR Popular Nearby Destinations with km (like screenshot) */}
+              {dropInputFocused && dropSuggestions.length > 0 ? (
+                <div className="divide-y divide-white/5 overflow-hidden rounded-2xl bg-[#1f2023]">
+                  {dropSuggestions.map((item) => {
+                    const itemKm = calculateHaversineKm(effectivePickupCoords, {
+                      lat: item.lat,
+                      lng: item.lng,
+                    });
+                    return (
+                      <button
+                        key={`${item.lat}-${item.lng}-${item.displayName}`}
+                        type="button"
+                        onClick={() => {
+                          setDropQuery(item.shortName);
+                          setCustomDropCoords({lat: item.lat, lng: item.lng});
+                          setDropSuggestions([]);
+                        }}
+                        className="flex w-full cursor-pointer items-center justify-between gap-3 px-3.5 py-3 text-left transition hover:bg-white/5"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <MapPin className="h-4 w-4 shrink-0 text-zinc-400" />
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-white">
+                              {item.shortName}
+                            </p>
+                            <p className="truncate text-xs text-zinc-400">
+                              {item.displayName}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="shrink-0 font-mono text-xs text-zinc-400">
+                          {itemKm} km
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="divide-y divide-white/5 overflow-hidden rounded-2xl bg-[#1c1d20]">
+                  {popularDestinationsWithKm.map((loc) => (
+                    <button
+                      key={loc.id}
+                      type="button"
+                      onClick={() => {
+                        setDropQuery(loc.name);
+                        setCustomDropCoords({lat: loc.lat, lng: loc.lng});
+                        setFareManuallyEdited(false);
+                      }}
+                      className="flex w-full cursor-pointer items-center justify-between gap-3 px-3.5 py-3 text-left transition hover:bg-white/5"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-zinc-500 text-zinc-300">
+                          <span className="h-2 w-2 rounded-full bg-zinc-300" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-white">
+                            {loc.name}
+                          </p>
+                          <p className="truncate text-xs text-zinc-400">{loc.zone}</p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 font-mono text-xs font-medium text-zinc-400 tabular-nums">
+                        {loc.km} km
                       </span>
                     </button>
-                  </RgbPanel>
-                ) : activeCaptainRide ? (
-                  <RgbPanel surfaceClassName="space-y-4 p-6">
-                    <div>
-                      <p className="text-xs font-semibold text-emerald-300">
-                        {activeCaptainRide.status === 'accepted'
-                          ? 'Ride Locked With You · 1s Live GPS Active'
-                          : 'Trip Ongoing · 1s Live GPS Active'}
-                      </p>
-                      <h2 className="mt-1 font-display text-lg font-bold text-white">
-                        {activeCaptainRide.pickupName} → {activeCaptainRide.dropName}
-                      </h2>
-                      <p className="mt-1 text-xs text-zinc-400 tabular-nums">
-                        Rider: {activeCaptainRide.riderName} · {activeCaptainRide.riderPhone} · Agreed Fare{' '}
-                        <strong className="text-white">
-                          {APP_CONFIG.currencySymbol}
-                          {activeCaptainRide.fare}
-                        </strong>
-                      </p>
-                      {(activeCaptainRide.captainCoords || liveCoords) && (
-                        <p className="mt-1 font-mono text-[11px] text-sky-300 tabular-nums">
-                          RTDB Coords:{' '}
-                          {(activeCaptainRide.captainCoords || liveCoords)!.lat.toFixed(5)},{' '}
-                          {(activeCaptainRide.captainCoords || liveCoords)!.lng.toFixed(5)}
-                        </p>
-                      )}
-                    </div>
+                  ))}
+                </div>
+              )}
 
-                    {activeCaptainRide.status === 'accepted' ? (
-                      <div className="space-y-3 border-t border-white/10 pt-4">
-                        <label className={labelCls}>Enter 4-Digit Rider OTP to Start Ride</label>
-                        <input
-                          type="text"
-                          maxLength={4}
-                          inputMode="numeric"
-                          value={otpInput}
-                          onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ''))}
-                          placeholder="4-digit OTP"
-                          className="h-12 w-full rounded-xl border border-white/10 bg-black/60 px-4 text-center font-mono text-lg font-bold tracking-widest text-white outline-none focus:border-sky-400/60 focus:ring-2 focus:ring-sky-400/15"
-                        />
-                        <button
-                          type="button"
-                          disabled={captainBusy || otpInput.length !== 4}
-                          onClick={() => handleVerifyOtpAndStart(activeCaptainRide)}
-                          className="rgb-shell-btn flex h-12 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold disabled:opacity-50"
-                        >
-                          <KeyRound className="h-4 w-4" />
-                          <span>Verify OTP & Start Ride</span>
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="space-y-3 border-t border-white/10 pt-4">
-                        <p className="text-xs text-zinc-400 tabular-nums">
-                          Completing this ride calculates a 10% fee (
-                          <strong className="text-white">
-                            {APP_CONFIG.currencySymbol}
-                            {Math.round(activeCaptainRide.fare * 0.1)}
-                          </strong>
-                          ) and locks new rides until paid & approved by Admin.
-                        </p>
-                        <button
-                          type="button"
-                          disabled={captainBusy}
-                          onClick={() => handleCompleteRide(activeCaptainRide)}
-                          className="flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-500 text-sm font-semibold text-black hover:bg-emerald-400 disabled:opacity-60"
-                        >
-                          <CheckCircle2 className="h-4 w-4" />
-                          <span>
-                            Complete Ride · {APP_CONFIG.currencySymbol}
-                            {activeCaptainRide.fare}
-                          </span>
-                        </button>
-                      </div>
-                    )}
-                  </RgbPanel>
+              {/* Co-Rider Toggle */}
+              <label className="flex cursor-pointer items-center justify-between rounded-2xl bg-[#1f2023] px-4 py-3 text-xs font-medium text-zinc-300">
+                <span>Share ride in Co-Riders (±2h) to split fare</span>
+                <input
+                  type="checkbox"
+                  checked={allowSharing}
+                  onChange={(e) => setAllowSharing(e.target.checked)}
+                  className="h-4 w-4 rounded accent-[#c6ff00]"
+                />
+              </label>
+
+              {/* Primary Lime-Green inDrive CTA Button */}
+              <button
+                type="submit"
+                disabled={bookingBusy}
+                className="flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#c6ff00] px-5 text-sm font-bold text-black shadow-lg transition hover:bg-[#d4ff33] disabled:opacity-60"
+              >
+                <Navigation className="h-4 w-4" />
+                <span>
+                  {bookingBusy
+                    ? 'Finding drivers...'
+                    : `Find a driver · ${APP_CONFIG.currencySymbol}${riderOfferFare}`}
+                </span>
+              </button>
+            </form>
+          </div>
+        )
+      ) : (
+        /* ================= CAPTAIN CONSOLE (BACKEND & LOGIC INTACT) ================= */
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="space-y-4 lg:col-span-5">
+            {isCaptainLocked && captainProfile ? (
+              <RgbPanel
+                tag="form"
+                onSubmit={handleClearCommission}
+                surfaceClassName="space-y-4 p-6"
+              >
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="h-6 w-6 shrink-0 text-amber-300" />
+                  <div>
+                    <h2 className="font-display text-lg font-bold text-white">
+                      10% Commission Due · Admin Approval Required
+                    </h2>
+                    <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                      Submit your 10% platform commission below, then wait for Admin CRM approval to unlock new rides.
+                    </p>
+                  </div>
+                </div>
+
+                <div
+                  className={`flex items-center justify-between px-4 py-3 ${insetCard} border-amber-400/25`}
+                >
+                  <span className="text-xs font-semibold text-zinc-400">
+                    Pending 10% Commission
+                  </span>
+                  <span className="font-mono text-xl font-bold text-amber-300 tabular-nums">
+                    {APP_CONFIG.currencySymbol}
+                    {captainProfile.pendingCommission}
+                  </span>
+                </div>
+
+                <div>
+                  <label className={labelCls}>UPI / Payment Reference ID</label>
+                  <input
+                    type="text"
+                    value={upiReference}
+                    onChange={(e) => setUpiReference(e.target.value)}
+                    placeholder="UPI Ref / Payment ID"
+                    className={`mt-1.5 ${fieldCls} font-mono`}
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={captainBusy}
+                  className="flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#c6ff00] px-5 text-sm font-bold text-black hover:bg-[#d4ff33] disabled:opacity-60"
+                >
+                  <CreditCard className="h-4 w-4" />
+                  <span>
+                    {captainBusy
+                      ? 'Submitting...'
+                      : `Pay 10% Commission (${APP_CONFIG.currencySymbol}${captainProfile.pendingCommission})`}
+                  </span>
+                </button>
+              </RgbPanel>
+            ) : activeCaptainRide ? (
+              <RgbPanel surfaceClassName="space-y-4 p-6">
+                <div>
+                  <p className="text-xs font-semibold text-[#c6ff00]">
+                    {activeCaptainRide.status === 'accepted'
+                      ? 'Ride Locked With You · 1s Live GPS Active'
+                      : 'Trip Ongoing · 1s Live GPS Active'}
+                  </p>
+                  <h2 className="mt-1 font-display text-lg font-bold text-white">
+                    {activeCaptainRide.pickupName} → {activeCaptainRide.dropName}
+                  </h2>
+                  <p className="mt-1 text-xs text-zinc-400 tabular-nums">
+                    Rider: {activeCaptainRide.riderName} · {activeCaptainRide.riderPhone} ·
+                    Agreed Fare{' '}
+                    <strong className="text-white">
+                      {APP_CONFIG.currencySymbol}
+                      {activeCaptainRide.fare}
+                    </strong>
+                  </p>
+                  {(activeCaptainRide.captainCoords || liveCoords) && (
+                    <p className="mt-1 font-mono text-[11px] text-sky-300 tabular-nums">
+                      RTDB Coords:{' '}
+                      {(activeCaptainRide.captainCoords || liveCoords)!.lat.toFixed(5)},{' '}
+                      {(activeCaptainRide.captainCoords || liveCoords)!.lng.toFixed(5)}
+                    </p>
+                  )}
+                </div>
+
+                {activeCaptainRide.status === 'accepted' ? (
+                  <div className="space-y-3 border-t border-white/10 pt-4">
+                    <label className={labelCls}>Enter 4-Digit Rider OTP to Start Ride</label>
+                    <input
+                      type="text"
+                      maxLength={4}
+                      inputMode="numeric"
+                      value={otpInput}
+                      onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ''))}
+                      placeholder="4-digit OTP"
+                      className="h-12 w-full rounded-xl border border-white/10 bg-black/60 px-4 text-center font-mono text-lg font-bold tracking-widest text-white outline-none focus:border-[#c6ff00]"
+                    />
+                    <button
+                      type="button"
+                      disabled={captainBusy || otpInput.length !== 4}
+                      onClick={() => handleVerifyOtpAndStart(activeCaptainRide)}
+                      className="flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#c6ff00] text-sm font-bold text-black hover:bg-[#d4ff33] disabled:opacity-50"
+                    >
+                      <KeyRound className="h-4 w-4" />
+                      <span>Verify OTP & Start Ride</span>
+                    </button>
+                  </div>
                 ) : (
-                  <RgbPanel surfaceClassName="space-y-4 p-6">
-                    <div className="flex items-center justify-between">
-                      <h2 className="font-display text-lg font-bold text-white">
-                        Available {captainVehicleType.toUpperCase()} Rides ({searchingRides.length})
-                      </h2>
-                      <span className="text-xs font-semibold text-emerald-300">Unlocked</span>
-                    </div>
-
-                    {searchingRides.length === 0 ? (
-                      <p className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 text-center text-xs text-zinc-500">
-                        No {captainVehicleType.toUpperCase()} ride requests right now. Matching rides appear live.
-                      </p>
-                    ) : (
-                      <div className="space-y-3">
-                        {searchingRides.map((ride) => {
-                          const myExistingBid = ride.bids?.[user.uid];
-                          const currentBidVal =
-                            bidFareByRide[ride.id] ??
-                            String(myExistingBid?.offeredFare ?? ride.fare);
-                          const currentEtaVal =
-                            bidEtaByRide[ride.id] ?? String(myExistingBid?.etaMinutes ?? 5);
-
-                          return (
-                            <div
-                              key={ride.id}
-                              className="space-y-3 rounded-2xl border border-white/10 bg-black/40 p-4"
-                            >
-                              <div className="flex items-start justify-between gap-3">
-                                <div>
-                                  <p className="text-xs font-medium text-zinc-500">
-                                    {ride.riderName} · {ride.vehicleType.toUpperCase()}
-                                  </p>
-                                  <p className="mt-0.5 text-sm font-bold text-white">
-                                    {ride.pickupName} → {ride.dropName}
-                                  </p>
-                                  <p className="mt-0.5 text-xs text-zinc-500 tabular-nums">
-                                    {ride.distanceKm} km · 10% Fee: {APP_CONFIG.currencySymbol}
-                                    {Math.round(ride.fare * 0.1)}
-                                  </p>
-                                </div>
-                                <div className="text-right">
-                                  <span className="block text-[10px] font-medium text-zinc-500">
-                                    Rider Fare
-                                  </span>
-                                  <span className="font-mono text-base font-bold text-white tabular-nums">
-                                    {APP_CONFIG.currencySymbol}
-                                    {ride.fare}
-                                  </span>
-                                </div>
-                              </div>
-
-                              <button
-                                type="button"
-                                disabled={captainBusy}
-                                onClick={() => handleAcceptOfferDirectly(ride)}
-                                className="h-10 w-full cursor-pointer rounded-xl bg-white text-xs font-semibold text-black hover:bg-zinc-200 disabled:opacity-50"
-                              >
-                                Accept Fare ({APP_CONFIG.currencySymbol}
-                                {ride.fare})
-                              </button>
-
-                              <div className="grid grid-cols-12 gap-2 pt-1">
-                                <input
-                                  type="number"
-                                  min={10}
-                                  value={currentBidVal}
-                                  onChange={(e) =>
-                                    setBidFareByRide((prev) => ({
-                                      ...prev,
-                                      [ride.id]: e.target.value,
-                                    }))
-                                  }
-                                  placeholder="Your ₹"
-                                  className="col-span-5 h-10 rounded-xl border border-white/10 bg-black/60 px-2.5 font-mono text-xs font-bold text-white outline-none focus:border-sky-400/60"
-                                />
-                                <input
-                                  type="number"
-                                  min={1}
-                                  value={currentEtaVal}
-                                  onChange={(e) =>
-                                    setBidEtaByRide((prev) => ({
-                                      ...prev,
-                                      [ride.id]: e.target.value,
-                                    }))
-                                  }
-                                  placeholder="ETA min"
-                                  className="col-span-3 h-10 rounded-xl border border-white/10 bg-black/60 px-2 font-mono text-xs font-semibold text-white outline-none focus:border-sky-400/60"
-                                />
-                                <button
-                                  type="button"
-                                  disabled={captainBusy}
-                                  onClick={() => handleSendCounterOffer(ride)}
-                                  className="col-span-4 inline-flex h-10 cursor-pointer items-center justify-center gap-1 rounded-xl border border-sky-400/40 bg-sky-500/10 text-xs font-semibold text-sky-200 hover:bg-sky-500/20 disabled:opacity-50"
-                                >
-                                  <Gavel className="h-3.5 w-3.5" />
-                                  <span>{myExistingBid ? 'Update Bid' : 'Send Bid'}</span>
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </RgbPanel>
+                  <div className="space-y-3 border-t border-white/10 pt-4">
+                    <p className="text-xs text-zinc-400 tabular-nums">
+                      Completing this ride calculates a 10% fee (
+                      <strong className="text-white">
+                        {APP_CONFIG.currencySymbol}
+                        {Math.round(activeCaptainRide.fare * 0.1)}
+                      </strong>
+                      ) and locks new rides until paid & approved by Admin.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={captainBusy}
+                      onClick={() => handleCompleteRide(activeCaptainRide)}
+                      className="flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#c6ff00] text-sm font-bold text-black hover:bg-[#d4ff33] disabled:opacity-60"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      <span>
+                        Complete Ride · {APP_CONFIG.currencySymbol}
+                        {activeCaptainRide.fare}
+                      </span>
+                    </button>
+                  </div>
                 )}
-              </div>
+              </RgbPanel>
+            ) : (
+              <RgbPanel surfaceClassName="space-y-4 p-6">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-display text-lg font-bold text-white">
+                    Available {captainVehicleType.toUpperCase()} Rides ({searchingRides.length})
+                  </h2>
+                  <span className="text-xs font-semibold text-[#c6ff00]">Online</span>
+                </div>
+
+                {searchingRides.length === 0 ? (
+                  <p className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 text-center text-xs text-zinc-500">
+                    No {captainVehicleType.toUpperCase()} ride requests right now. Matching rides appear live.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {searchingRides.map((ride) => {
+                      const myExistingBid = ride.bids?.[user.uid];
+                      const currentBidVal =
+                        bidFareByRide[ride.id] ??
+                        String(myExistingBid?.offeredFare ?? ride.fare);
+                      const currentEtaVal =
+                        bidEtaByRide[ride.id] ?? String(myExistingBid?.etaMinutes ?? 5);
+
+                      return (
+                        <div
+                          key={ride.id}
+                          className="space-y-3 rounded-2xl border border-white/10 bg-[#1c1d20] p-4"
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className="text-xs font-medium text-zinc-400">
+                                {ride.riderName} · {ride.vehicleType.toUpperCase()}
+                              </p>
+                              <p className="mt-0.5 text-sm font-bold text-white">
+                                {ride.pickupName} → {ride.dropName}
+                              </p>
+                              <p className="mt-0.5 text-xs text-zinc-400 tabular-nums">
+                                {ride.distanceKm} km · 10% Fee: {APP_CONFIG.currencySymbol}
+                                {Math.round(ride.fare * 0.1)}
+                              </p>
+                            </div>
+                            <div className="text-right">
+                              <span className="block text-[10px] font-medium text-zinc-400">
+                                Rider Offer
+                              </span>
+                              <span className="font-mono text-lg font-bold text-white tabular-nums">
+                                {APP_CONFIG.currencySymbol}
+                                {ride.fare}
+                              </span>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={captainBusy}
+                            onClick={() => handleAcceptOfferDirectly(ride)}
+                            className="h-10 w-full cursor-pointer rounded-xl bg-[#c6ff00] text-xs font-bold text-black hover:bg-[#d4ff33] disabled:opacity-50"
+                          >
+                            Accept {APP_CONFIG.currencySymbol}
+                            {ride.fare}
+                          </button>
+
+                          <div className="grid grid-cols-12 gap-2 pt-1">
+                            <input
+                              type="number"
+                              min={10}
+                              value={currentBidVal}
+                              onChange={(e) =>
+                                setBidFareByRide((prev) => ({
+                                  ...prev,
+                                  [ride.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="Your ₹"
+                              className="col-span-5 h-10 rounded-xl border border-white/10 bg-black/60 px-2.5 font-mono text-xs font-bold text-white outline-none focus:border-[#c6ff00]"
+                            />
+                            <input
+                              type="number"
+                              min={1}
+                              value={currentEtaVal}
+                              onChange={(e) =>
+                                setBidEtaByRide((prev) => ({
+                                  ...prev,
+                                  [ride.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="ETA min"
+                              className="col-span-3 h-10 rounded-xl border border-white/10 bg-black/60 px-2 font-mono text-xs font-semibold text-white outline-none focus:border-[#c6ff00]"
+                            />
+                            <button
+                              type="button"
+                              disabled={captainBusy}
+                              onClick={() => handleSendCounterOffer(ride)}
+                              className="col-span-4 inline-flex h-10 cursor-pointer items-center justify-center gap-1 rounded-xl bg-[#2a2c30] text-xs font-semibold text-white hover:bg-[#34363b] disabled:opacity-50"
+                            >
+                              <Gavel className="h-3.5 w-3.5 text-[#c6ff00]" />
+                              <span>{myExistingBid ? 'Update' : 'Offer'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </RgbPanel>
             )}
           </div>
 
-          {/* Right panel: live map */}
           <div className="space-y-4 lg:col-span-7">
             <RgbPanel glow={false} surfaceClassName="p-4 sm:p-5">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -1650,12 +1904,11 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                     P = Pickup · D = Drop · C = Live Captain Location
                   </p>
                 </div>
-                <span className="font-mono text-xs font-semibold text-sky-300 tabular-nums">
+                <span className="font-mono text-xs font-semibold text-[#c6ff00] tabular-nums">
                   {displayRide ? `${displayRide.distanceKm} km` : `${distanceKm} km`}
                 </span>
               </div>
 
-              {/* Dark map: invert tiles, then correct hue back */}
               <div className="overflow-hidden rounded-2xl border border-white/10 [&_.leaflet-container]:bg-zinc-950 [&_.leaflet-tile-pane]:invert [&_.leaflet-tile-pane]:hue-rotate-180">
                 <LeafletMap
                   pickup={mapPickup}
