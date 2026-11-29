@@ -2,20 +2,41 @@ import React, {useEffect, useMemo, useState} from 'react';
 import {
   CheckCircle2,
   ClipboardList,
+  Clock,
   Minus,
   Plus,
+  QrCode,
   ShoppingBag,
   Sparkles,
+  X,
 } from 'lucide-react';
 import {APP_CONFIG, RTDB_PATHS} from '../config/appConfig';
-import {pushNode, recordMapToArray, subscribeNode} from '../services/rtdbService';
+import {
+  patchNode,
+  pushNode,
+  recordMapToArray,
+  subscribeNode,
+} from '../services/rtdbService';
 import type {
   LaundryCartItem,
   LaundryOrder,
   LaundryServiceItem,
   UserProfile,
 } from '../types';
-import {RgbPanel, cardSoft, eyebrow, fieldCls, labelCls, segCls} from './RgbUi';
+import {RgbPanel, cardSoft, eyebrow, fieldCls, insetCard, labelCls, segCls} from './RgbUi';
+
+const ADVANCE_PER_ITEM = 10;
+const COMMISSION_UPI_ID = 'acpedwardlivingston-1@okhdfcbank';
+const COMMISSION_QR_PATH = '/qr.jpeg';
+
+type LaundryPaymentStatus = 'awaiting_paid_click' | 'pending_approval' | 'approved';
+
+interface ExtendedLaundryOrder extends LaundryOrder {
+  advanceAmount?: number;
+  advancePerItem?: number;
+  paymentStatus?: LaundryPaymentStatus;
+  paidClickedAt?: number;
+}
 
 interface LaundryModuleProps {
   user: UserProfile;
@@ -29,7 +50,7 @@ interface LaundryCategoryRecord {
 export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
   const [adminCategories, setAdminCategories] = useState<string[]>([]);
   const [services, setServices] = useState<LaundryServiceItem[]>([]);
-  const [orders, setOrders] = useState<LaundryOrder[]>([]);
+  const [orders, setOrders] = useState<ExtendedLaundryOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'catalog' | 'orders'>('catalog');
   const [selectedCategory, setSelectedCategory] = useState<string>('');
@@ -39,7 +60,11 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
   const [hostel, setHostel] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
+  const [markingPaid, setMarkingPaid] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  // Active order ID whose QR is being shown (stays locked until admin approves)
+  const [activeQrOrderId, setActiveQrOrderId] = useState<string | null>(null);
 
   useEffect(() => {
     const unsubCategories = subscribeNode<Record<string, LaundryCategoryRecord>>(
@@ -61,7 +86,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
       }
     );
 
-    const unsubOrders = subscribeNode<Record<string, LaundryOrder>>(
+    const unsubOrders = subscribeNode<Record<string, ExtendedLaundryOrder>>(
       RTDB_PATHS.laundryOrders,
       (data) => {
         const all = recordMapToArray(data)
@@ -77,6 +102,21 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
       unsubOrders();
     };
   }, [user.uid]);
+
+  const activeQrOrder = useMemo(() => {
+    if (!activeQrOrderId) return null;
+    const found = orders.find((o) => o.id === activeQrOrderId) || null;
+    if (!found) return null;
+    // Once admin approves, automatically unlock QR modal
+    if (found.paymentStatus === 'approved') return null;
+    return found;
+  }, [orders, activeQrOrderId]);
+
+  useEffect(() => {
+    if (activeQrOrderId && !activeQrOrder) {
+      setActiveQrOrderId(null);
+    }
+  }, [activeQrOrderId, activeQrOrder]);
 
   // Only show categories explicitly set in Admin CRM
   const categoryTabs = useMemo(() => {
@@ -127,6 +167,8 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
     [cartItems]
   );
 
+  const advanceDue = totalCount * ADVANCE_PER_ITEM;
+
   const updateQty = (id: string, delta: number) => {
     setFeedback(null);
     setQuantities((prev) => {
@@ -150,11 +192,12 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
       return;
     }
 
+    const computedAdvance = totalCount * ADVANCE_PER_ITEM;
     setSubmitting(true);
     setFeedback(null);
     try {
       const now = Date.now();
-      const orderPayload: Omit<LaundryOrder, 'id'> = {
+      const orderPayload: Omit<ExtendedLaundryOrder, 'id'> = {
         userId: user.uid,
         userName: user.name,
         userPhone: user.phone,
@@ -163,16 +206,21 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
         notes: notes.trim(),
         items: cartItems,
         totalAmount: cartTotal,
+        advanceAmount: computedAdvance,
+        advancePerItem: ADVANCE_PER_ITEM,
+        paymentStatus: 'awaiting_paid_click',
         status: 'Received',
         createdAt: now,
         updatedAt: now,
       };
-      await pushNode(RTDB_PATHS.laundryOrders, orderPayload);
+      const createdId = await pushNode(RTDB_PATHS.laundryOrders, orderPayload);
       setQuantities({});
       setHostel('');
       setNotes('');
-      setActiveTab('orders');
-      setFeedback('Laundry pickup booked and synced.');
+      setActiveQrOrderId(createdId);
+      setFeedback(
+        `Scan QR to pay ${APP_CONFIG.currencySymbol}${computedAdvance} advance (${totalCount} items × ${APP_CONFIG.currencySymbol}${ADVANCE_PER_ITEM}) and tap "I Have Paid".`
+      );
     } catch (err) {
       setFeedback(
         err instanceof Error ? err.message : 'Unable to place laundry order.'
@@ -182,17 +230,139 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
     }
   };
 
+  const handleConfirmUserPaid = async (order: ExtendedLaundryOrder) => {
+    if (markingPaid) return;
+    setMarkingPaid(true);
+    try {
+      const now = Date.now();
+      await patchNode(`${RTDB_PATHS.laundryOrders}/${order.id}`, {
+        paymentStatus: 'pending_approval',
+        paidClickedAt: now,
+        updatedAt: now,
+      });
+      setActiveQrOrderId(order.id);
+      setFeedback(
+        'Order placed! QR will stay visible until Admin approves your payment.'
+      );
+    } finally {
+      setMarkingPaid(false);
+    }
+  };
+
+  const qrAdvanceAmount = activeQrOrder
+    ? activeQrOrder.advanceAmount ??
+      activeQrOrder.items.reduce((sum, i) => sum + i.quantity, 0) * ADVANCE_PER_ITEM
+    : advanceDue;
+
+  const qrItemCount = activeQrOrder
+    ? activeQrOrder.items.reduce((sum, i) => sum + i.quantity, 0)
+    : totalCount;
+
+  const isPaidPendingApproval = activeQrOrder?.paymentStatus === 'pending_approval';
+
   return (
     <div className="space-y-6 [color-scheme:dark]">
+      {/* QR Payment & Approval Lock Modal (stays visible after Paid until Admin approves) */}
+      {activeQrOrder && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 backdrop-blur-md"
+        >
+          <RgbPanel
+            className="w-full max-w-md"
+            surfaceClassName="max-h-[92vh] space-y-4 overflow-y-auto p-6"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-300">
+                  {isPaidPendingApproval
+                    ? 'Order Placed · Waiting for Admin Approval'
+                    : `Advance Payment · ${APP_CONFIG.currencySymbol}${ADVANCE_PER_ITEM} / Item`}
+                </p>
+                <h2 className="mt-1 font-display text-xl font-bold text-white">
+                  {isPaidPendingApproval
+                    ? 'Payment Under Admin Verification'
+                    : 'Scan QR to Pay Advance'}
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                  {isPaidPendingApproval
+                    ? 'Aapka order place ho chuka hai. QR screen tab tak dikhegi jab tak Admin screenshot verify karke order approve na kar de.'
+                    : `Advance of ${APP_CONFIG.currencySymbol}${ADVANCE_PER_ITEM} per item (${qrItemCount} items) is collected in advance and will be compensated in your order.`}
+                </p>
+              </div>
+
+              {!isPaidPendingApproval && (
+                <button
+                  type="button"
+                  onClick={() => setActiveQrOrderId(null)}
+                  className="cursor-pointer rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
+                  aria-label="Close QR"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            <div className={`space-y-2 px-4 py-3 text-xs ${insetCard}`}>
+              <div className="flex items-center justify-between">
+                <span className="text-zinc-400">Advance Due ({qrItemCount} items)</span>
+                <span className="font-mono text-xl font-bold text-emerald-300 tabular-nums">
+                  {APP_CONFIG.currencySymbol}
+                  {qrAdvanceAmount}
+                </span>
+              </div>
+              <div className="flex items-center justify-between border-t border-white/10 pt-2 text-[11px] text-zinc-400">
+                <span>Order Total: {APP_CONFIG.currencySymbol}{activeQrOrder.totalAmount}</span>
+                <span>Compensated in order</span>
+              </div>
+            </div>
+
+            <div className="flex flex-col items-center space-y-2 rounded-2xl bg-white p-4 text-slate-900">
+              <img
+                src={COMMISSION_QR_PATH}
+                alt="Laundry Advance Payment QR"
+                className="h-48 w-48 rounded-xl object-contain"
+              />
+              <p className="break-all text-center font-mono text-xs font-semibold text-slate-700">
+                UPI ID: {COMMISSION_UPI_ID}
+              </p>
+            </div>
+
+            {isPaidPendingApproval ? (
+              <div className="flex items-center gap-2.5 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-4 py-3 text-xs font-semibold text-amber-200">
+                <Clock className="h-4 w-4 shrink-0 text-amber-300" />
+                <span>
+                  &ldquo;I Have Paid&rdquo; marked. Admin approval ke baad QR automatically hat jayega.
+                </span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={markingPaid}
+                onClick={() => handleConfirmUserPaid(activeQrOrder)}
+                className="rgb-shell-btn flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold disabled:opacity-60"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                <span>
+                  {markingPaid
+                    ? 'Placing Order...'
+                    : `I Have Paid ${APP_CONFIG.currencySymbol}${qrAdvanceAmount}`}
+                </span>
+              </button>
+            )}
+          </RgbPanel>
+        </div>
+      )}
+
       {/* Header & mode switcher */}
       <RgbPanel
         glow={false}
         surfaceClassName="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between"
       >
         <div>
-          
           <h1 className="mt-1 font-display text-2xl font-bold text-white">
-            Dry Clean & Laundry
+            Dry Clean &amp; Laundry
           </h1>
         </div>
 
@@ -267,7 +437,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
 
                   {activeCategoryItems.length === 0 ? (
                     <div className="rounded-2xl border border-white/10 bg-black/40 p-6 text-center text-xs text-zinc-500">
-                      No products added under "{selectedCategory}" yet.
+                      No products added under &ldquo;{selectedCategory}&rdquo; yet.
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -377,6 +547,24 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                   </ul>
                 )}
 
+                {totalCount > 0 && (
+                  <div className={`space-y-1 px-4 py-3 text-xs ${insetCard}`}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-zinc-400">
+                        Advance ({APP_CONFIG.currencySymbol}
+                        {ADVANCE_PER_ITEM} × {totalCount} items)
+                      </span>
+                      <span className="font-mono font-bold text-emerald-300 tabular-nums">
+                        {APP_CONFIG.currencySymbol}
+                        {advanceDue}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-zinc-500">
+                      Advance will be compensated in your order.
+                    </p>
+                  </div>
+                )}
+
                 <div className="space-y-3 border-t border-white/10 pt-4">
                   <div>
                     <label className={labelCls}>Hostel Name</label>
@@ -405,13 +593,13 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                 <button
                   type="submit"
                   disabled={cartItems.length === 0 || submitting}
-                  className="rgb-shell-btn flex h-12 w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold disabled:opacity-50"
+                  className="rgb-shell-btn flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold disabled:opacity-50"
                 >
                   <Sparkles className="h-4 w-4" />
                   <span>
                     {submitting
-                      ? 'Booking Pickup...'
-                      : `Confirm Pickup · ${APP_CONFIG.currencySymbol}${cartTotal}`}
+                      ? 'Generating QR...'
+                      : `Place Order · Pay ${APP_CONFIG.currencySymbol}${advanceDue} Advance`}
                   </span>
                 </button>
               </RgbPanel>
@@ -429,42 +617,76 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
               </p>
             </div>
           ) : (
-            orders.map((order) => (
-              <RgbPanel key={order.id} glow={false} surfaceClassName="p-5">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div>
-                    <p className="text-xs font-medium text-zinc-500 tabular-nums">
-                      Order #{order.id.slice(-6).toUpperCase()} ·{' '}
-                      {new Date(order.createdAt).toLocaleString()}
-                    </p>
-                    <h3 className="mt-1 font-display text-base font-bold text-white">
-                      {order.hostel}
-                    </h3>
-                    {order.notes && (
-                      <p className="mt-0.5 text-xs text-zinc-400">Note: {order.notes}</p>
-                    )}
+            orders.map((order) => {
+              const orderItemsCount = order.items.reduce(
+                (sum, it) => sum + it.quantity,
+                0
+              );
+              const advAmt =
+                order.advanceAmount ?? orderItemsCount * ADVANCE_PER_ITEM;
+              const isApproved = order.paymentStatus === 'approved';
+
+              return (
+                <RgbPanel key={order.id} glow={false} surfaceClassName="p-5">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <p className="text-xs font-medium text-zinc-500 tabular-nums">
+                        Order #{order.id.slice(-6).toUpperCase()} ·{' '}
+                        {new Date(order.createdAt).toLocaleString()}
+                      </p>
+                      <h3 className="mt-1 font-display text-base font-bold text-white">
+                        {order.hostel}
+                      </h3>
+                      {order.notes && (
+                        <p className="mt-0.5 text-xs text-zinc-400">Note: {order.notes}</p>
+                      )}
+                      <p className="mt-1 text-[11px] text-zinc-400 tabular-nums">
+                        Advance ({APP_CONFIG.currencySymbol}{ADVANCE_PER_ITEM}/item):{' '}
+                        <strong className="text-emerald-300">
+                          {APP_CONFIG.currencySymbol}
+                          {advAmt}
+                        </strong>{' '}
+                        ·{' '}
+                        <span className={isApproved ? 'text-emerald-300' : 'text-amber-300'}>
+                          {isApproved
+                            ? 'Payment Approved'
+                            : 'Waiting for Admin Approval'}
+                        </span>
+                      </p>
+                    </div>
+
+                    <div className="flex flex-col items-start gap-2 sm:items-end">
+                      <p className="font-mono text-lg font-bold text-white tabular-nums">
+                        {APP_CONFIG.currencySymbol}
+                        {order.totalAmount}
+                      </p>
+                      <p className="text-xs font-semibold text-sky-300">
+                        Status: {order.status}
+                      </p>
+
+                      {!isApproved && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveQrOrderId(order.id)}
+                          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                        >
+                          <QrCode className="h-3.5 w-3.5" />
+                          <span>View QR</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="text-left sm:text-right">
-                    <p className="font-mono text-lg font-bold text-white tabular-nums">
-                      {APP_CONFIG.currencySymbol}
-                      {order.totalAmount}
-                    </p>
-                    <p className="mt-0.5 text-xs font-semibold text-sky-300">
-                      Status: {order.status}
-                    </p>
+                  <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-white/10 pt-3 text-xs text-zinc-400">
+                    {order.items.map((it) => (
+                      <span key={it.serviceId}>
+                        {it.quantity}× {it.name}
+                      </span>
+                    ))}
                   </div>
-                </div>
-
-                <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-white/10 pt-3 text-xs text-zinc-400">
-                  {order.items.map((it) => (
-                    <span key={it.serviceId}>
-                      {it.quantity}× {it.name}
-                    </span>
-                  ))}
-                </div>
-              </RgbPanel>
-            ))
+                </RgbPanel>
+              );
+            })
           )}
         </div>
       )}

@@ -2,8 +2,10 @@ import React, {useEffect, useMemo, useState} from 'react';
 import {
   Ambulance,
   Car,
+  Check,
   CheckCircle2,
   ClipboardList,
+  Copy,
   Edit3,
   FolderPlus,
   Lock,
@@ -40,6 +42,14 @@ import type {
 } from '../types';
 
 type AdminTab = 'laundry-catalog' | 'laundry-orders' | 'captains' | 'sos-rides';
+
+type LaundryPaymentStatus = 'awaiting_paid_click' | 'pending_approval' | 'approved';
+
+interface ExtendedLaundryOrder extends LaundryOrder {
+  advanceAmount?: number;
+  advancePerItem?: number;
+  paymentStatus?: LaundryPaymentStatus;
+}
 
 interface LaundryCategoryRecord {
   id: string;
@@ -104,15 +114,37 @@ async function syncCategoryItemsUnderLaundry(
   await writeNode(RTDB_PATHS.laundryCategories, catMap);
 }
 
+function buildWashKiyaCopyText(order: ExtendedLaundryOrder): string {
+  const itemCount = order.items.reduce((sum, i) => sum + i.quantity, 0);
+  const advanceAmt = order.advanceAmount ?? itemCount * 10;
+  const itemsLine = order.items
+    .map((i) => `${i.quantity}x ${i.name} (${i.category})`)
+    .join(', ');
+
+  return [
+    `Order ID: #${order.id.slice(-6).toUpperCase()}`,
+    `Customer: ${order.userName}`,
+    `Phone: ${order.userPhone}`,
+    `Hostel: ${order.hostel}`,
+    `Items (${itemCount}): ${itemsLine}`,
+    `Total: ${APP_CONFIG.currencySymbol}${order.totalAmount}`,
+    `Advance Paid: ${APP_CONFIG.currencySymbol}${advanceAmt}`,
+    order.notes ? `Note: ${order.notes}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 export const AdminCRM: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AdminTab>('laundry-catalog');
   const [categories, setCategories] = useState<LaundryCategoryRecord[]>([]);
   const [services, setServices] = useState<LaundryServiceItem[]>([]);
-  const [orders, setOrders] = useState<LaundryOrder[]>([]);
+  const [orders, setOrders] = useState<ExtendedLaundryOrder[]>([]);
   const [captains, setCaptains] = useState<ExtendedCaptain[]>([]);
   const [rides, setRides] = useState<RideRequest[]>([]);
   const [sosRequests, setSosRequests] = useState<AmbulanceRequest[]>([]);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
 
   // Category Form state
   const [newCategoryName, setNewCategoryName] = useState('');
@@ -148,7 +180,7 @@ export const AdminCRM: React.FC = () => {
       (data) => setServices(recordMapToArray(data))
     );
 
-    const unsubOrders = subscribeNode<Record<string, LaundryOrder>>(
+    const unsubOrders = subscribeNode<Record<string, ExtendedLaundryOrder>>(
       RTDB_PATHS.laundryOrders,
       (data) =>
         setOrders(recordMapToArray(data).sort((a, b) => b.createdAt - a.createdAt))
@@ -345,6 +377,33 @@ export const AdminCRM: React.FC = () => {
     setFeedback(`Deleted "${item.name}".`);
   };
 
+  const handleApproveOrderPayment = async (order: ExtendedLaundryOrder) => {
+    await patchNode(`${RTDB_PATHS.laundryOrders}/${order.id}`, {
+      paymentStatus: 'approved',
+      status: order.status === 'Received' ? 'Confirmed' : order.status,
+      updatedAt: Date.now(),
+    });
+    setFeedback(
+      `Approved payment & confirmed Order #${order.id.slice(-6).toUpperCase()}. QR unlocked for user.`
+    );
+  };
+
+  const handleCopyForWashKiya = async (order: ExtendedLaundryOrder) => {
+    const text = buildWashKiyaCopyText(order);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // Fallback ignored if clipboard blocked
+    }
+    setCopiedOrderId(order.id);
+    setFeedback(
+      `Copied Order #${order.id.slice(-6).toUpperCase()} details for Wash Kiya.`
+    );
+    window.setTimeout(() => {
+      setCopiedOrderId((prev) => (prev === order.id ? null : prev));
+    }, 2000);
+  };
+
   const handleUpdateOrderStatus = async (
     orderId: string,
     status: LaundryOrderStatus
@@ -506,7 +565,7 @@ export const AdminCRM: React.FC = () => {
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              Rides & Drivers ({captains.length})
+              Rides &amp; Drivers ({captains.length})
             </button>
             <button
               type="button"
@@ -517,7 +576,7 @@ export const AdminCRM: React.FC = () => {
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              SOS & Rides
+              SOS &amp; Rides
             </button>
           </div>
         </div>
@@ -735,7 +794,7 @@ export const AdminCRM: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 2: Laundry Orders Fulfillment */}
+      {/* TAB 2: Laundry Orders Fulfillment + Payment Approval + Wash Kiya Copy */}
       {activeTab === 'laundry-orders' && (
         <div className="space-y-4">
           {orders.length === 0 ? (
@@ -746,58 +805,109 @@ export const AdminCRM: React.FC = () => {
               </p>
             </div>
           ) : (
-            orders.map((order) => (
-              <div
-                key={order.id}
-                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-              >
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <p className="text-xs text-slate-500 tabular-nums">
-                      #{order.id.slice(-6).toUpperCase()} · {order.userName} ({order.userPhone})
-                    </p>
-                    <h3 className="mt-1 font-display text-base font-bold text-slate-900">
-                      {order.hostel} · Room {order.roomNumber}
-                    </h3>
-                    <p className="mt-0.5 text-xs text-slate-600">
-                      {order.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}
-                    </p>
-                  </div>
+            orders.map((order) => {
+              const itemCount = order.items.reduce((sum, i) => sum + i.quantity, 0);
+              const advAmt = order.advanceAmount ?? itemCount * 10;
+              const isApproved = order.paymentStatus === 'approved';
+              const isPendingApproval =
+                order.paymentStatus === 'pending_approval' ||
+                order.paymentStatus === 'awaiting_paid_click';
 
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-base font-bold text-slate-900 tabular-nums">
-                      {APP_CONFIG.currencySymbol}
-                      {order.totalAmount}
-                    </span>
-                    <select
-                      value={order.status}
-                      onChange={(e) =>
-                        handleUpdateOrderStatus(
-                          order.id,
-                          e.target.value as LaundryOrderStatus
-                        )
-                      }
-                      className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600"
-                    >
-                      {LAUNDRY_ORDER_STATUSES.map((st) => (
-                        <option key={st} value={st}>
-                          {st}
-                        </option>
-                      ))}
-                    </select>
+              return (
+                <div
+                  key={order.id}
+                  className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3"
+                >
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="text-xs text-slate-500 tabular-nums">
+                        #{order.id.slice(-6).toUpperCase()} · {order.userName} ({order.userPhone})
+                      </p>
+                      <h3 className="mt-1 font-display text-base font-bold text-slate-900">
+                        {order.hostel}
+                      </h3>
+                      <p className="mt-0.5 text-xs text-slate-600">
+                        {order.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}
+                      </p>
+                      {order.notes && (
+                        <p className="mt-0.5 text-xs text-slate-500">Note: {order.notes}</p>
+                      )}
+                      <p className="mt-1 text-xs font-semibold tabular-nums">
+                        <span className="text-emerald-700">
+                          Advance: {APP_CONFIG.currencySymbol}
+                          {advAmt} ({itemCount} items)
+                        </span>{' '}
+                        ·{' '}
+                        <span className={isApproved ? 'text-emerald-700' : 'text-amber-700'}>
+                          {isApproved ? 'Approved' : 'Pending Approval'}
+                        </span>
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="font-mono text-base font-bold text-slate-900 tabular-nums">
+                        {APP_CONFIG.currencySymbol}
+                        {order.totalAmount}
+                      </span>
+
+                      {!isApproved && isPendingApproval && (
+                        <button
+                          type="button"
+                          onClick={() => handleApproveOrderPayment(order)}
+                          className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>Approve Payment</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => handleCopyForWashKiya(order)}
+                        className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                      >
+                        {copiedOrderId === order.id ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-emerald-700" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" />
+                            <span>Copy for Wash Kiya</span>
+                          </>
+                        )}
+                      </button>
+
+                      <select
+                        value={order.status}
+                        onChange={(e) =>
+                          handleUpdateOrderStatus(
+                            order.id,
+                            e.target.value as LaundryOrderStatus
+                          )
+                        }
+                        className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600"
+                      >
+                        {LAUNDRY_ORDER_STATUSES.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       )}
 
-      {/* TAB 3: Rides & Drivers CRM (Register / Delete Drivers + 10% Commission Approval + Lock/Unlock) */}
+      {/* TAB 3: Rides & Drivers CRM */}
       {activeTab === 'captains' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            {/* Register Driver Form */}
             <form
               onSubmit={handleRegisterDriver}
               className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4 lg:col-span-5"
@@ -908,7 +1018,6 @@ export const AdminCRM: React.FC = () => {
               </button>
             </form>
 
-            {/* Registered Drivers, Lock Control & 10% Commission Approvals */}
             <div className="space-y-4 lg:col-span-7">
               {captains.length === 0 ? (
                 <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center">
@@ -1015,7 +1124,7 @@ export const AdminCRM: React.FC = () => {
                               className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
                             >
                               <Unlock className="h-4 w-4" />
-                              <span>Approve 10% & Unlock Driver</span>
+                              <span>Approve 10% &amp; Unlock Driver</span>
                             </button>
                           )}
 
@@ -1047,7 +1156,6 @@ export const AdminCRM: React.FC = () => {
             </div>
           </div>
 
-          {/* Live Rides (OTP Stuck / Active) & Completed Rides */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
               <div className="flex items-center justify-between">
@@ -1113,7 +1221,7 @@ export const AdminCRM: React.FC = () => {
                   Completed Rides ({completedRides.length})
                 </h2>
                 <span className="text-xs text-slate-500">
-                  Fare & 10% Commission
+                  Fare &amp; 10% Commission
                 </span>
               </div>
 

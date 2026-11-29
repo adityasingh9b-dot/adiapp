@@ -604,7 +604,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             trailing={ChevronRight}
             kicker="book ride with college mates"
             title="Ride Booking"
-            body="Book Autos, Bikes, or Cabs with OTP verification and split fares with your co-riders!"
+            body="Book Autos, Bikes, or Cabs with OTP verification and split fares with your co-riders! (requires booking 1 day before the journey date)"
           />
           <ServiceTile
             onClick={() => onNavigate('ambulance')}
