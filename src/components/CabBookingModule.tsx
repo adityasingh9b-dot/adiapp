@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   AlertTriangle,
   Car,
@@ -9,6 +9,7 @@ import {
   LocateFixed,
   Navigation,
   Phone,
+  Search,
   Users,
   XCircle,
 } from 'lucide-react';
@@ -64,6 +65,13 @@ interface CaptainRtdbRecord extends CaptainProfile {
   commissionPaymentRef?: string;
 }
 
+interface PlaceSuggestion {
+  displayName: string;
+  shortName: string;
+  lat: number;
+  lng: number;
+}
+
 function toLocalDatetimeInput(ms: number): string {
   const d = new Date(ms);
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -107,7 +115,60 @@ function getCaptainPath(uid: string): string {
   return `${RTDB_PATHS.rides}/captains/${uid}`;
 }
 
+async function searchFreePlaces(query: string): Promise<PlaceSuggestion[]> {
+  const trimmed = query.trim();
+  if (trimmed.length < 2) return [];
 
+  const localMatches: PlaceSuggestion[] = CAMPUS_LOCATIONS.filter(
+    (loc) =>
+      loc.name.toLowerCase().includes(trimmed.toLowerCase()) ||
+      loc.zone.toLowerCase().includes(trimmed.toLowerCase())
+  ).map((loc) => ({
+    displayName: `${loc.name} (${loc.zone})`,
+    shortName: loc.name,
+    lat: loc.lat,
+    lng: loc.lng,
+  }));
+
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=5&q=${encodeURIComponent(
+      trimmed
+    )}`;
+    const res = await fetch(url, {
+      headers: {
+        Accept: 'application/json',
+      },
+    });
+    if (!res.ok) return localMatches;
+
+    const raw = (await res.json()) as Array<{
+      display_name?: string;
+      lat?: string;
+      lon?: string;
+    }>;
+
+    const remoteMatches = raw
+      .map((item) => {
+        const lat = Number(item.lat);
+        const lng = Number(item.lon);
+        if (!item.display_name || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+          return null;
+        }
+        const parts = item.display_name.split(',').map((s) => s.trim());
+        return {
+          displayName: item.display_name,
+          shortName: parts.slice(0, 2).join(', ') || item.display_name,
+          lat,
+          lng,
+        };
+      })
+      .filter((x): x is PlaceSuggestion => Boolean(x));
+
+    return [...localMatches, ...remoteMatches].slice(0, 6);
+  } catch {
+    return localMatches;
+  }
+}
 
 async function notifyTelegramRideBooked(params: {
   vehicleLabel: string;
@@ -146,8 +207,8 @@ async function notifyTelegramRideBooked(params: {
   try {
     const res = await fetch('/api/notify-ride', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: message }),
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({text: message}),
     });
     if (!res.ok) {
       console.warn('Telegram alert failed:', await res.text());
@@ -156,9 +217,6 @@ async function notifyTelegramRideBooked(params: {
     console.error('Failed to send Telegram booking alert:', err);
   }
 }
-
-
-
 
 export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   const isCaptainRole = user.role === 'captain';
@@ -170,10 +228,16 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   const [rides, setRides] = useState<RideRequest[]>([]);
   const [captainProfile, setCaptainProfile] = useState<CaptainRtdbRecord | null>(null);
 
-  // Rider booking form + inDrive fare offer
-  const [pickupId, setPickupId] = useState<string>(CAMPUS_LOCATIONS[0].id);
-  const [dropId, setDropId] = useState<string>(CAMPUS_LOCATIONS[6].id);
+  // Free search bar + coordinates state for Pickup & Drop
+  const [pickupQuery, setPickupQuery] = useState<string>(CAMPUS_LOCATIONS[0].name);
+  const [dropQuery, setDropQuery] = useState<string>(CAMPUS_LOCATIONS[6]?.name || '');
+  const [pickupSuggestions, setPickupSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [dropSuggestions, setDropSuggestions] = useState<PlaceSuggestion[]>([]);
   const [customPickupCoords, setCustomPickupCoords] = useState<Coordinates | null>(null);
+  const [customDropCoords, setCustomDropCoords] = useState<Coordinates | null>(null);
+  const [liveCoords, setLiveCoords] = useState<Coordinates | null>(null);
+
+  // Rider booking form + inDrive fare offer
   const [vehicleType, setVehicleType] = useState<VehicleTypeId>('auto');
   const [offerFareInput, setOfferFareInput] = useState<string>('');
   const [fareManuallyEdited, setFareManuallyEdited] = useState<boolean>(false);
@@ -193,6 +257,8 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [captainBusy, setCaptainBusy] = useState(false);
+
+  const latestCoordsRef = useRef<Coordinates | null>(null);
 
   useEffect(() => {
     if (isCaptainRole) {
@@ -221,6 +287,58 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     };
   }, [user.uid, isCaptainRole]);
 
+  // Continuous geolocation watcher so latest lat/lng is always ready
+  useEffect(() => {
+    if (!navigator.geolocation) return;
+
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const coords: Coordinates = {
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        };
+        latestCoordsRef.current = coords;
+        setLiveCoords(coords);
+      },
+      () => {
+        // Ignore permission errors silently until user clicks Use GPS
+      },
+      {enableHighAccuracy: true, maximumAge: 1000, timeout: 5000}
+    );
+
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, []);
+
+  // Debounced free place search for Pickup
+  useEffect(() => {
+    const q = pickupQuery.trim();
+    if (q.length < 2) {
+      setPickupSuggestions([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void searchFreePlaces(q)
+        .then(setPickupSuggestions)
+        .catch(() => setPickupSuggestions([]));
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [pickupQuery]);
+
+  // Debounced free place search for Drop
+  useEffect(() => {
+    const q = dropQuery.trim();
+    if (q.length < 2) {
+      setDropSuggestions([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void searchFreePlaces(q)
+        .then(setDropSuggestions)
+        .catch(() => setDropSuggestions([]));
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [dropQuery]);
+
   const rideRequestsOnly = useMemo(
     () =>
       rides.filter(
@@ -239,28 +357,46 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     [captainProfile?.vehicleType, user.vehicleType]
   );
 
-  const pickupLocation = useMemo(
-    () => CAMPUS_LOCATIONS.find((l) => l.id === pickupId) || CAMPUS_LOCATIONS[0],
-    [pickupId]
-  );
+  const effectivePickupCoords = useMemo<Coordinates>(() => {
+    if (customPickupCoords) return customPickupCoords;
+    const matched = CAMPUS_LOCATIONS.find(
+      (l) => l.name.toLowerCase() === pickupQuery.trim().toLowerCase()
+    );
+    if (matched) return {lat: matched.lat, lng: matched.lng};
+    return liveCoords || APP_CONFIG.defaultMapCenter;
+  }, [customPickupCoords, pickupQuery, liveCoords]);
 
-  const dropLocation = useMemo(
-    () => CAMPUS_LOCATIONS.find((l) => l.id === dropId) || CAMPUS_LOCATIONS[6],
-    [dropId]
-  );
+  const effectiveDropCoords = useMemo<Coordinates>(() => {
+    if (customDropCoords) return customDropCoords;
+    const matched = CAMPUS_LOCATIONS.find(
+      (l) => l.name.toLowerCase() === dropQuery.trim().toLowerCase()
+    );
+    if (matched) return {lat: matched.lat, lng: matched.lng};
+    return {
+      lat: effectivePickupCoords.lat + 0.015,
+      lng: effectivePickupCoords.lng + 0.015,
+    };
+  }, [customDropCoords, dropQuery, effectivePickupCoords]);
 
-  const effectivePickupCoords = useMemo(
-    () => customPickupCoords || {lat: pickupLocation.lat, lng: pickupLocation.lng},
-    [customPickupCoords, pickupLocation]
-  );
+  const finalPickupName = useMemo(() => {
+    const typed = pickupQuery.trim();
+    if (customPickupCoords) {
+      return typed ? `${typed} (${customPickupCoords.lat.toFixed(4)}, ${customPickupCoords.lng.toFixed(4)})` : 'Live GPS Pickup';
+    }
+    return typed || 'Selected Pickup';
+  }, [pickupQuery, customPickupCoords]);
+
+  const finalDropName = useMemo(() => {
+    const typed = dropQuery.trim();
+    if (customDropCoords) {
+      return typed ? `${typed} (${customDropCoords.lat.toFixed(4)}, ${customDropCoords.lng.toFixed(4)})` : 'Selected Drop';
+    }
+    return typed || 'Selected Drop';
+  }, [dropQuery, customDropCoords]);
 
   const distanceKm = useMemo(
-    () =>
-      calculateHaversineKm(effectivePickupCoords, {
-        lat: dropLocation.lat,
-        lng: dropLocation.lng,
-      }),
-    [effectivePickupCoords, dropLocation]
+    () => calculateHaversineKm(effectivePickupCoords, effectiveDropCoords),
+    [effectivePickupCoords, effectiveDropCoords]
   );
 
   const selectedVehicleConfig = useMemo(
@@ -339,22 +475,39 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     [rideRequestsOnly, user.uid, isCaptainRole, captainVehicleType]
   );
 
-  // Live captain marker simulation along route when ongoing
+  // Every-second RTDB lat/lng live sync for active Captain ride
   useEffect(() => {
-    if (!activeCaptainRide || activeCaptainRide.status !== 'ongoing') return;
+    if (!isCaptainRole || !activeCaptainRide) return;
 
     const timer = window.setInterval(() => {
-      const current = activeCaptainRide.captainCoords || activeCaptainRide.pickupCoords;
-      const target = activeCaptainRide.dropCoords;
-      const nextLat = current.lat + (target.lat - current.lat) * 0.22;
-      const nextLng = current.lng + (target.lng - current.lng) * 0.22;
+      const current =
+        latestCoordsRef.current ||
+        activeCaptainRide.captainCoords ||
+        activeCaptainRide.pickupCoords;
+
+      let nextCoords: Coordinates = current;
+      if (!latestCoordsRef.current && activeCaptainRide.status === 'ongoing') {
+        const target = activeCaptainRide.dropCoords;
+        nextCoords = {
+          lat: Number((current.lat + (target.lat - current.lat) * 0.12).toFixed(6)),
+          lng: Number((current.lng + (target.lng - current.lng) * 0.12).toFixed(6)),
+        };
+      }
+
+      const now = Date.now();
       patchNode(`${RTDB_PATHS.rides}/${activeCaptainRide.id}`, {
-        captainCoords: {lat: nextLat, lng: nextLng},
+        captainCoords: nextCoords,
+        lastLocationUpdatedAt: now,
       }).catch(() => {});
-    }, 3500);
+
+      patchNode(getCaptainPath(user.uid), {
+        location: nextCoords,
+        lastUpdated: now,
+      }).catch(() => {});
+    }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [activeCaptainRide]);
+  }, [isCaptainRole, activeCaptainRide, user.uid]);
 
   const ensureCaptainRecord = async (): Promise<CaptainRtdbRecord> => {
     if (captainProfile) return captainProfile;
@@ -371,7 +524,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
       totalCompletedRides: 0,
       totalEarnings: 0,
       currentRideId: null,
-      location: APP_CONFIG.defaultMapCenter,
+      location: latestCoordsRef.current || APP_CONFIG.defaultMapCenter,
       lastUpdated: Date.now(),
     };
     await writeNode(getCaptainPath(user.uid), fresh);
@@ -386,14 +539,19 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setCustomPickupCoords({
+        const coords: Coordinates = {
           lat: Number(pos.coords.latitude.toFixed(6)),
           lng: Number(pos.coords.longitude.toFixed(6)),
-        });
+        };
+        latestCoordsRef.current = coords;
+        setLiveCoords(coords);
+        setCustomPickupCoords(coords);
+        setPickupQuery(`Current GPS (${coords.lat}, ${coords.lng})`);
+        setPickupSuggestions([]);
         setActionMessage('Live GPS coordinates locked as pickup.');
       },
       () => {
-        setErrorMessage('Location permission denied. Using selected campus pin.');
+        setErrorMessage('Location permission denied. Type a location or pick from suggestions.');
       },
       {enableHighAccuracy: true, timeout: 8000}
     );
@@ -405,7 +563,15 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     setErrorMessage(null);
     setActionMessage(null);
 
-    if (pickupId === dropId && !customPickupCoords) {
+    if (!pickupQuery.trim() || !dropQuery.trim()) {
+      setErrorMessage('Please enter both pickup and drop locations.');
+      return;
+    }
+
+    const sameCoords =
+      Math.abs(effectivePickupCoords.lat - effectiveDropCoords.lat) < 0.00005 &&
+      Math.abs(effectivePickupCoords.lng - effectiveDropCoords.lng) < 0.00005;
+    if (sameCoords && finalPickupName.toLowerCase() === finalDropName.toLowerCase()) {
       setErrorMessage('Pickup and drop locations must be different.');
       return;
     }
@@ -434,23 +600,20 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     try {
       const now = Date.now();
       const otp = generateFourDigitOtp();
-      const finalPickupName = customPickupCoords
-        ? `${pickupLocation.name} (GPS)`
-        : pickupLocation.name;
 
       const payload: Omit<RideRequest, 'id'> = {
         riderId: user.uid,
         riderName: user.name,
         riderEmail: user.email,
         riderPhone: user.phone,
-        pickupId,
+        pickupId: 'custom_search',
         pickupName: finalPickupName,
-        pickupZone: pickupLocation.zone,
+        pickupZone: 'Custom',
         pickupCoords: effectivePickupCoords,
-        dropId,
-        dropName: dropLocation.name,
-        dropZone: dropLocation.zone,
-        dropCoords: {lat: dropLocation.lat, lng: dropLocation.lng},
+        dropId: 'custom_search',
+        dropName: finalDropName,
+        dropZone: 'Custom',
+        dropCoords: effectiveDropCoords,
         vehicleType,
         distanceKm,
         fare: riderOfferFare,
@@ -472,7 +635,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
       void notifyTelegramRideBooked({
         vehicleLabel: selectedVehicleConfig.label,
         pickupName: finalPickupName,
-        dropName: dropLocation.name,
+        dropName: finalDropName,
         fare: riderOfferFare,
         distanceKm,
         departureTimestamp,
@@ -528,10 +691,11 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
         return;
       }
 
-      const startCoords = cap.location || {
-        lat: ride.pickupCoords.lat + 0.004,
-        lng: ride.pickupCoords.lng + 0.004,
-      };
+      const startCoords = latestCoordsRef.current ||
+        cap.location || {
+          lat: ride.pickupCoords.lat + 0.004,
+          lng: ride.pickupCoords.lng + 0.004,
+        };
 
       await patchNode(`${RTDB_PATHS.rides}/${ride.id}`, {
         status: 'accepted',
@@ -541,10 +705,12 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
         captainPhone: cap.phone,
         captainVehicleNumber: cap.vehicleNumber,
         captainCoords: startCoords,
+        lastLocationUpdatedAt: Date.now(),
       });
 
       await patchNode(getCaptainPath(user.uid), {
         currentRideId: ride.id,
+        location: startCoords,
         lastUpdated: Date.now(),
       });
 
@@ -677,13 +843,15 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
 
     setCaptainBusy(true);
     try {
+      const startPos = latestCoordsRef.current || ride.pickupCoords;
       await patchNode(`${RTDB_PATHS.rides}/${ride.id}`, {
         status: 'ongoing',
         startedAt: Date.now(),
-        captainCoords: ride.pickupCoords,
+        captainCoords: startPos,
+        lastLocationUpdatedAt: Date.now(),
       });
       setOtpInput('');
-      setActionMessage('OTP verified! Trip started and live GPS tracking active.');
+      setActionMessage('OTP verified! Trip started and 1-second live GPS tracking active.');
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Unable to start trip.');
     } finally {
@@ -696,11 +864,12 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     setCaptainBusy(true);
     try {
       const commission = Math.round(ride.fare * 0.1);
+      const endPos = latestCoordsRef.current || ride.dropCoords;
 
       await patchNode(`${RTDB_PATHS.rides}/${ride.id}`, {
         status: 'completed',
         completedAt: Date.now(),
-        captainCoords: ride.dropCoords,
+        captainCoords: endPos,
         commissionAmount: commission,
       });
 
@@ -718,7 +887,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
           totalCompletedRides: 0,
           totalEarnings: 0,
           currentRideId: null,
-          location: ride.dropCoords,
+          location: endPos,
           lastUpdated: Date.now(),
         };
         return {
@@ -729,7 +898,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
           totalCompletedRides: (base.totalCompletedRides || 0) + 1,
           totalEarnings: (base.totalEarnings || 0) + ride.fare,
           currentRideId: null,
-          location: ride.dropCoords,
+          location: endPos,
           lastUpdated: Date.now(),
         };
       });
@@ -779,10 +948,8 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
 
   const displayRide = isCaptainRole ? activeCaptainRide : activeRiderRide;
   const mapPickup = displayRide ? displayRide.pickupCoords : effectivePickupCoords;
-  const mapDrop = displayRide
-    ? displayRide.dropCoords
-    : {lat: dropLocation.lat, lng: dropLocation.lng};
-  const mapCaptain = displayRide?.captainCoords || null;
+  const mapDrop = displayRide ? displayRide.dropCoords : effectiveDropCoords;
+  const mapCaptain = displayRide?.captainCoords || (isCaptainRole ? liveCoords : null);
 
   const isCaptainLocked = Boolean(
     captainProfile &&
@@ -799,8 +966,8 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
         <div>
           <p className={eyebrow}>
             {isCaptainRole
-              ? `${captainVehicleType.toUpperCase()} Ride Offers · Counter-Bidding · Live Map · 10% Fee Model`
-              : 'Advance Booking · Tomorrow to +1 Month · Adjustable Fare'}
+              ? `${captainVehicleType.toUpperCase()} Ride Offers · Counter-Bidding · 1s Live GPS · 10% Fee Model`
+              : 'Advance Booking · Tomorrow to +1 Month · Free Place Search'}
           </p>
           <h1 className="mt-1 font-display text-2xl font-bold text-white">
             {isCaptainRole
@@ -865,11 +1032,17 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                       <p className="text-xs font-semibold uppercase tracking-wide text-sky-300">
                         {activeRiderRide.status === 'searching' && 'Waiting for Captain Offers'}
                         {activeRiderRide.status === 'accepted' && 'Captain En Route to Pickup'}
-                        {activeRiderRide.status === 'ongoing' && 'Trip In Progress'}
+                        {activeRiderRide.status === 'ongoing' && 'Trip In Progress · 1s Live GPS'}
                       </p>
                       <h2 className="mt-1 font-display text-lg font-bold text-white">
                         {activeRiderRide.pickupName} → {activeRiderRide.dropName}
                       </h2>
+                      {activeRiderRide.captainCoords && (
+                        <p className="mt-1 font-mono text-[11px] text-emerald-300 tabular-nums">
+                          Live Captain: {activeRiderRide.captainCoords.lat.toFixed(5)},{' '}
+                          {activeRiderRide.captainCoords.lng.toFixed(5)}
+                        </p>
+                      )}
                     </div>
                     <div className="text-right">
                       <p className="text-[11px] font-medium text-zinc-500">
@@ -1029,37 +1202,90 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                     </button>
                   </div>
 
+                  {/* Free Pickup Search Input */}
                   <div>
-                    <label className={labelCls}>Pickup Location</label>
-                    <select
-                      value={pickupId}
-                      onChange={(e) => {
-                        setPickupId(e.target.value);
-                        setCustomPickupCoords(null);
-                      }}
-                      className={`mt-1.5 ${fieldCls}`}
-                    >
-                      {CAMPUS_LOCATIONS.map((loc) => (
-                        <option key={loc.id} value={loc.id}>
-                          {loc.name} ({loc.zone})
-                        </option>
-                      ))}
-                    </select>
+                    <label className={labelCls}>Pickup Location (Search Any Place)</label>
+                    <div className="relative mt-1.5">
+                      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+                      <input
+                        type="text"
+                        value={pickupQuery}
+                        onChange={(e) => {
+                          setPickupQuery(e.target.value);
+                          setCustomPickupCoords(null);
+                        }}
+                        placeholder="Type pickup place, hostel, landmark, or address..."
+                        className={`${fieldCls} pl-10`}
+                      />
+                    </div>
+                    <p className="mt-1 font-mono text-[11px] text-zinc-500 tabular-nums">
+                      Lat: {effectivePickupCoords.lat.toFixed(5)} · Lng:{' '}
+                      {effectivePickupCoords.lng.toFixed(5)}
+                    </p>
+                    {pickupSuggestions.length > 0 && (
+                      <div className="mt-1.5 max-h-44 overflow-y-auto rounded-xl border border-white/15 bg-zinc-950 p-1 shadow-xl">
+                        {pickupSuggestions.map((item) => (
+                          <button
+                            key={`${item.lat}-${item.lng}-${item.displayName}`}
+                            type="button"
+                            onClick={() => {
+                              setPickupQuery(item.shortName);
+                              setCustomPickupCoords({lat: item.lat, lng: item.lng});
+                              setPickupSuggestions([]);
+                            }}
+                            className="block w-full cursor-pointer rounded-lg px-3 py-2 text-left text-xs text-zinc-200 hover:bg-white/10"
+                          >
+                            <p className="font-semibold text-white">{item.shortName}</p>
+                            <p className="truncate text-[11px] text-zinc-400">
+                              {item.displayName}
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
+                  {/* Free Drop Search Input */}
                   <div>
-                    <label className={labelCls}>Drop Destination</label>
-                    <select
-                      value={dropId}
-                      onChange={(e) => setDropId(e.target.value)}
-                      className={`mt-1.5 ${fieldCls}`}
-                    >
-                      {CAMPUS_LOCATIONS.map((loc) => (
-                        <option key={loc.id} value={loc.id}>
-                          {loc.name} ({loc.zone})
-                        </option>
-                      ))}
-                    </select>
+                    <label className={labelCls}>Drop Destination (Search Any Place)</label>
+                    <div className="relative mt-1.5">
+                      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+                      <input
+                        type="text"
+                        value={dropQuery}
+                        onChange={(e) => {
+                          setDropQuery(e.target.value);
+                          setCustomDropCoords(null);
+                        }}
+                        placeholder="Type drop destination, market, station, or place..."
+                        className={`${fieldCls} pl-10`}
+                      />
+                    </div>
+                    <p className="mt-1 font-mono text-[11px] text-zinc-500 tabular-nums">
+                      Lat: {effectiveDropCoords.lat.toFixed(5)} · Lng:{' '}
+                      {effectiveDropCoords.lng.toFixed(5)}
+                    </p>
+                    {dropSuggestions.length > 0 && (
+                      <div className="mt-1.5 max-h-44 overflow-y-auto rounded-xl border border-white/15 bg-zinc-950 p-1 shadow-xl">
+                        {dropSuggestions.map((item) => (
+                          <button
+                            key={`${item.lat}-${item.lng}-${item.displayName}`}
+                            type="button"
+                            onClick={() => {
+                              setDropQuery(item.shortName);
+                              setCustomDropCoords({lat: item.lat, lng: item.lng});
+                              setDropSuggestions([]);
+                            }}
+                            className="block w-full cursor-pointer rounded-lg px-3 py-2 text-left text-xs text-zinc-200 hover:bg-white/10"
+                          >
+                            <p className="font-semibold text-white">{item.shortName}</p>
+                            <p className="truncate text-[11px] text-zinc-400">
+                              {item.displayName}
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div>
@@ -1233,8 +1459,8 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                     <div>
                       <p className="text-xs font-semibold text-emerald-300">
                         {activeCaptainRide.status === 'accepted'
-                          ? 'Ride Locked With You · Verify Rider OTP'
-                          : 'Trip Ongoing · Live Map Active'}
+                          ? 'Ride Locked With You · 1s Live GPS Active'
+                          : 'Trip Ongoing · 1s Live GPS Active'}
                       </p>
                       <h2 className="mt-1 font-display text-lg font-bold text-white">
                         {activeCaptainRide.pickupName} → {activeCaptainRide.dropName}
@@ -1246,6 +1472,13 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                           {activeCaptainRide.fare}
                         </strong>
                       </p>
+                      {(activeCaptainRide.captainCoords || liveCoords) && (
+                        <p className="mt-1 font-mono text-[11px] text-sky-300 tabular-nums">
+                          RTDB Coords:{' '}
+                          {(activeCaptainRide.captainCoords || liveCoords)!.lat.toFixed(5)},{' '}
+                          {(activeCaptainRide.captainCoords || liveCoords)!.lng.toFixed(5)}
+                        </p>
+                      )}
                     </div>
 
                     {activeCaptainRide.status === 'accepted' ? (
@@ -1411,7 +1644,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-base font-bold text-white">
-                    Live Campus & Rupnagar Route Map
+                    Live Route Map (1s RTDB Lat/Lng)
                   </h2>
                   <p className="text-xs text-zinc-500">
                     P = Pickup · D = Drop · C = Live Captain Location
@@ -1426,9 +1659,9 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
               <div className="overflow-hidden rounded-2xl border border-white/10 [&_.leaflet-container]:bg-zinc-950 [&_.leaflet-tile-pane]:invert [&_.leaflet-tile-pane]:hue-rotate-180">
                 <LeafletMap
                   pickup={mapPickup}
-                  pickupLabel={displayRide?.pickupName || pickupLocation.name}
+                  pickupLabel={displayRide?.pickupName || finalPickupName}
                   drop={mapDrop}
-                  dropLabel={displayRide?.dropName || dropLocation.name}
+                  dropLabel={displayRide?.dropName || finalDropName}
                   captain={mapCaptain}
                   captainLabel={
                     displayRide?.captainName ? `Captain ${displayRide.captainName}` : 'Captain'
