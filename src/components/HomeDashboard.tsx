@@ -22,8 +22,8 @@ import {APP_CONFIG, RTDB_PATHS} from '../config/appConfig';
 import {
   pushNode,
   recordMapToArray,
-  removeNode,
   subscribeNode,
+  writeNode,
 } from '../services/rtdbService';
 import type {
   AppView,
@@ -312,7 +312,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   };
 
   const handleDeletePost = async (item: LostFoundItem) => {
-    await removeNode(`${LOST_AND_FOUND_PATH}/${item.id}`);
+    await writeNode(`${LOST_AND_FOUND_PATH}/${item.id}`, null);
     if (selectedItem?.id === item.id) {
       setSelectedItem(null);
     }
@@ -349,7 +349,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             </p>
 
             <p className="mt-1.5 text-sm text-zinc-400">
-              Access campus shopping, dry cleaning, cab & co-rider sharing, and 24×7 emergency support.
+              Access campus shopping, dry cleaning, cab &amp; co-rider sharing, and 24×7 emergency support.
             </p>
           </div>
 
