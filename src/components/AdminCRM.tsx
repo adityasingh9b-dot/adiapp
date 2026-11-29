@@ -117,22 +117,19 @@ async function syncCategoryItemsUnderLaundry(
 function buildWashKiyaCopyText(order: ExtendedLaundryOrder): string {
   const itemCount = order.items.reduce((sum, i) => sum + i.quantity, 0);
   const advanceAmt = order.advanceAmount ?? itemCount * 10;
+  const remainingTotal = Math.max(0, (order.totalAmount || 0) - advanceAmt);
   const itemsLine = order.items
     .map((i) => `${i.quantity}x ${i.name} (${i.category})`)
     .join(', ');
 
   return [
-    `Order ID: #${order.id.slice(-6).toUpperCase()}`,
-    `Customer: ${order.userName}`,
+    `Customer Name: ${order.userName}`,
     `Phone: ${order.userPhone}`,
-    `Hostel: ${order.hostel}`,
-    `Items (${itemCount}): ${itemsLine}`,
-    `Total: ${APP_CONFIG.currencySymbol}${order.totalAmount}`,
-    `Advance Paid: ${APP_CONFIG.currencySymbol}${advanceAmt}`,
-    order.notes ? `Note: ${order.notes}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
+    `IIT Ropar, Hostel: ${order.hostel}`,
+    `Items: ${itemsLine}`,
+    `Total: ${APP_CONFIG.currencySymbol}${remainingTotal}`,
+    `Note: ${order.notes || ''}`,
+  ].join('\n\n\n');
 }
 
 export const AdminCRM: React.FC = () => {
