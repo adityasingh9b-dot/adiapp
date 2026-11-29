@@ -294,6 +294,16 @@ export default function App() {
   const [cachedCaptainLock, setCachedCaptainLock] = useState(false);
   const [sosRequests, setSosRequests] = useState<AmbulanceRequest[]>([]);
 
+  const isCaptainUser = user?.role === 'captain';
+
+  const handleNavigate = (view: AppView) => {
+    if (isCaptainUser) {
+      setActiveView('cabs');
+      return;
+    }
+    setActiveView(view);
+  };
+
   useEffect(() => {
     restoreSession()
       .then((restored) => {
@@ -301,8 +311,10 @@ export default function App() {
           setUser(restored);
           if (restored.role === 'captain') {
             setCachedCaptainLock(readCachedCaptainLock(restored.uid));
+            setActiveView('cabs');
+          } else {
+            setActiveView('home');
           }
-          setActiveView('home');
         }
       })
       .finally(() => setCheckingSession(false));
@@ -435,8 +447,10 @@ export default function App() {
               setUser(loggedInUser);
               if (loggedInUser.role === 'captain') {
                 setCachedCaptainLock(readCachedCaptainLock(loggedInUser.uid));
+                setActiveView('cabs');
+              } else {
+                setActiveView('home');
               }
-              setActiveView('home');
             }}
             onOpenFirebaseModal={() => setShowFirebaseModal(true)}
           />
@@ -450,9 +464,8 @@ export default function App() {
     );
   }
 
-  const isCaptainUser = user.role === 'captain';
   const isAdmin = user.role === 'admin' && !isCaptainUser;
-  const effectiveView: AppView = activeView;
+  const effectiveView: AppView = isCaptainUser ? 'cabs' : activeView;
 
   const isDriverCommissionLocked = Boolean(
     isCaptainUser &&
@@ -585,7 +598,7 @@ export default function App() {
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-6 px-4 sm:px-6">
           <button
             type="button"
-            onClick={() => setActiveView('home')}
+            onClick={() => handleNavigate('home')}
             className="flex shrink-0 cursor-pointer items-center gap-3 whitespace-nowrap"
           >
             <img
@@ -601,23 +614,23 @@ export default function App() {
 
           {!isCaptainUser && (
             <nav className="hidden items-center gap-7 md:flex">
-              <NavButton active={activeView === 'home'} accent={ACCENT.home} onClick={() => setActiveView('home')}>
+              <NavButton active={activeView === 'home'} accent={ACCENT.home} onClick={() => handleNavigate('home')}>
                 Home
               </NavButton>
-              <NavButton active={activeView === 'store'} accent={ACCENT.store} onClick={() => setActiveView('store')}>
+              <NavButton active={activeView === 'store'} accent={ACCENT.store} onClick={() => handleNavigate('store')}>
                 Store
               </NavButton>
-              <NavButton active={activeView === 'laundry'} accent={ACCENT.laundry} onClick={() => setActiveView('laundry')}>
+              <NavButton active={activeView === 'laundry'} accent={ACCENT.laundry} onClick={() => handleNavigate('laundry')}>
                 Laundry
               </NavButton>
-              <NavButton active={activeView === 'cabs'} accent={ACCENT.cabs} onClick={() => setActiveView('cabs')}>
+              <NavButton active={activeView === 'cabs'} accent={ACCENT.cabs} onClick={() => handleNavigate('cabs')}>
                 Cabs
               </NavButton>
-              <NavButton active={activeView === 'ambulance'} accent={ACCENT.sos} onClick={() => setActiveView('ambulance')}>
+              <NavButton active={activeView === 'ambulance'} accent={ACCENT.sos} onClick={() => handleNavigate('ambulance')}>
                 SOS
               </NavButton>
               {isAdmin && (
-                <NavButton active={activeView === 'admin'} accent={ACCENT.admin} onClick={() => setActiveView('admin')}>
+                <NavButton active={activeView === 'admin'} accent={ACCENT.admin} onClick={() => handleNavigate('admin')}>
                   Admin CRM
                 </NavButton>
               )}
@@ -658,10 +671,10 @@ export default function App() {
           </RgbCard>
         )}
 
-        {effectiveView === 'home' && (
+        {effectiveView === 'home' && !isCaptainUser && (
           <HomeDashboard
             user={user}
-            onNavigate={setActiveView}
+            onNavigate={handleNavigate}
             activeRide={activeRide}
             myLaundryOrders={myLaundryOrders}
             captainProfile={captainProfile}
@@ -679,7 +692,7 @@ export default function App() {
       </main>
 
       {effectiveView === 'store' && !isCaptainUser && (
-        <StoreWebView onBack={() => setActiveView('home')} />
+        <StoreWebView onBack={() => handleNavigate('home')} />
       )}
 
       {/* Mobile bottom navigation (hidden for captain) */}
@@ -692,12 +705,12 @@ export default function App() {
           style={{boxShadow: '0 -10px 30px -12px rgba(66, 133, 244, 0.35)'}}
         >
           <span aria-hidden="true" className="rgb-shell-bar pointer-events-none absolute inset-x-0 -top-px" />
-          <MobileNavButton active={activeView === 'home'} accent={ACCENT.home} icon={Home} label="Home" onClick={() => setActiveView('home')} />
-          <MobileNavButton active={activeView === 'laundry'} accent={ACCENT.laundry} icon={Shirt} label="Laundry" onClick={() => setActiveView('laundry')} />
-          <MobileNavButton active={activeView === 'cabs'} accent={ACCENT.cabs} icon={Car} label="Cabs" onClick={() => setActiveView('cabs')} />
-          <MobileNavButton active={activeView === 'ambulance'} accent={ACCENT.sos} icon={Ambulance} label="SOS" onClick={() => setActiveView('ambulance')} />
+          <MobileNavButton active={activeView === 'home'} accent={ACCENT.home} icon={Home} label="Home" onClick={() => handleNavigate('home')} />
+          <MobileNavButton active={activeView === 'laundry'} accent={ACCENT.laundry} icon={Shirt} label="Laundry" onClick={() => handleNavigate('laundry')} />
+          <MobileNavButton active={activeView === 'cabs'} accent={ACCENT.cabs} icon={Car} label="Cabs" onClick={() => handleNavigate('cabs')} />
+          <MobileNavButton active={activeView === 'ambulance'} accent={ACCENT.sos} icon={Ambulance} label="SOS" onClick={() => handleNavigate('ambulance')} />
           {isAdmin && (
-            <MobileNavButton active={activeView === 'admin'} accent={ACCENT.admin} icon={ShieldCheck} label="Admin" onClick={() => setActiveView('admin')} />
+            <MobileNavButton active={activeView === 'admin'} accent={ACCENT.admin} icon={ShieldCheck} label="Admin" onClick={() => handleNavigate('admin')} />
           )}
         </nav>
       )}
