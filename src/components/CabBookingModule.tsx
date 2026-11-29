@@ -686,7 +686,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
           <p className={eyebrow}>
             {isCaptainRole
               ? `${captainVehicleType.toUpperCase()} Ride Offers · Counter-Bidding · Live Map · 10% Fee Model`
-              : 'Offer Your Fare · Captain Counter-Bids · Live Map · 10% Fee Model'}
+              : ''}
           </p>
           <h1 className="mt-1 font-display text-2xl font-bold text-white">
             {isCaptainRole

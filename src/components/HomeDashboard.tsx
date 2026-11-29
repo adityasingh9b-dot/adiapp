@@ -99,9 +99,15 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       <RgbPanel surfaceClassName="p-6 sm:p-7">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className={eyebrow}>
-              {APP_CONFIG.campusName} · {user.email} · {user.phone}
-            </p>
+          
+            <p className={`${eyebrow} flex flex-col gap-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2`}>
+  <span>{APP_CONFIG.campusName}</span>
+  <span className="hidden sm:inline" aria-hidden="true">·</span>
+  <span>{user.email}</span>
+  <span className="hidden sm:inline" aria-hidden="true">·</span>
+  <span>{user.phone}</span>
+</p>
+            
             <h1 className="mt-1.5 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
               Hello, {firstName}
             </h1>
