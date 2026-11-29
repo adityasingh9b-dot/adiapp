@@ -192,6 +192,13 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   const [allowSharing, setAllowSharing] = useState<boolean>(true);
   const [bookingBusy, setBookingBusy] = useState(false);
 
+  // Rider final confirmation popup state before locking ride
+  const [pendingLockConfirm, setPendingLockConfirm] = useState<{
+    ride: RideRequest;
+    bid: RideBid;
+  } | null>(null);
+  const [lockingBid, setLockingBid] = useState(false);
+
   // Driver bid inputs per rideId
   const [bidFareByRide, setBidFareByRide] = useState<Record<string, string>>({});
   const [bidEtaByRide, setBidEtaByRide] = useState<Record<string, string>>({});
@@ -286,6 +293,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     [rideRequestsOnly, user.uid, isCaptainRole]
   );
 
+  // Sorted from lowest bid first
   const activeRiderBids = useMemo(() => {
     if (!activeRiderRide?.bids) return [];
     return Object.values(activeRiderRide.bids)
@@ -436,11 +444,12 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   };
 
   const handleCancelRide = async (rideId: string) => {
+    setPendingLockConfirm(null);
     await patchNode(`${RTDB_PATHS.rides}/${rideId}`, {status: 'cancelled'});
     setActionMessage('Ride request cancel kar di.');
   };
 
-  // Driver can ONLY send a bid price; driver cannot lock/finalize the ride
+  // Driver can ONLY send a bid price to rider's UI; driver cannot lock/finalize the ride
   const handleSubmitDriverBid = async (ride: RideRequest) => {
     setErrorMessage(null);
     setActionMessage(null);
@@ -496,10 +505,19 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     }
   };
 
-  // Rider locks the ride by accepting the chosen driver's bid
-  const handleRiderAcceptBid = async (ride: RideRequest, bid: RideBid) => {
+  // Open confirmation popup before locking ride with chosen driver's bid
+  const handlePromptLockBid = (ride: RideRequest, bid: RideBid) => {
+    setErrorMessage(null);
+    setPendingLockConfirm({ride, bid});
+  };
+
+  // Finalize lock after rider clicks "Yes" on popup
+  const handleConfirmLockBid = async () => {
+    if (!pendingLockConfirm || lockingBid) return;
+    const {ride, bid} = pendingLockConfirm;
     setErrorMessage(null);
     setActionMessage(null);
+    setLockingBid(true);
     try {
       const updatedBids: Record<string, RideBid> = {};
       if (ride.bids) {
@@ -528,16 +546,22 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
         lastUpdated: Date.now(),
       });
 
+      setPendingLockConfirm(null);
       setActionMessage(
-        `${bid.captainName} ka ${APP_CONFIG.currencySymbol}${bid.offeredFare} bid accept karke ride lock kar li! OTP: ${ride.otp}`
+        `${bid.captainName} ke saath ${APP_CONFIG.currencySymbol}${bid.offeredFare} par ride lock ho gayi! OTP: ${ride.otp}`
       );
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Bid accept nahi ho paya.');
+      setErrorMessage(err instanceof Error ? err.message : 'Bid lock nahi ho paya.');
+    } finally {
+      setLockingBid(false);
     }
   };
 
   const handleRiderDeclineBid = async (ride: RideRequest, bid: RideBid) => {
     try {
+      if (pendingLockConfirm?.bid.captainId === bid.captainId) {
+        setPendingLockConfirm(null);
+      }
       await patchNode(`${RTDB_PATHS.rides}/${ride.id}/bids/${bid.captainId}`, {
         status: 'declined',
         updatedAt: Date.now(),
@@ -721,7 +745,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
               <div>
                 <span className="inline-block rounded-full border border-sky-400/30 bg-sky-400/10 px-2.5 py-0.5 text-[11px] font-semibold text-sky-300">
                   {activeRiderRide.status === 'searching'
-                    ? 'Open for Driver Bids · You Lock the Ride'
+                    ? 'Lowest Bids First · You Lock the Ride'
                     : activeRiderRide.status === 'accepted'
                     ? 'Ride Locked · Driver Assigned'
                     : 'Trip Ongoing'}
@@ -738,7 +762,9 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                 </p>
               </div>
               <div className={`px-3 py-1.5 text-right ${insetCard} border-[#c6ff00]/30`}>
-                <span className={`block text-[10px] font-bold uppercase tracking-wider ${ACCENT_GRADIENT_TEXT}`}>
+                <span
+                  className={`block text-[10px] font-bold uppercase tracking-wider ${ACCENT_GRADIENT_TEXT}`}
+                >
                   OTP
                 </span>
                 <span className="font-mono text-base font-bold tracking-widest text-white">
@@ -750,11 +776,9 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
             {activeRiderRide.status === 'searching' ? (
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className={eyebrow}>
-                    Driver Bids ({activeRiderBids.length})
-                  </h3>
+                  <h3 className={eyebrow}>Driver Bids ({activeRiderBids.length})</h3>
                   <span className="text-[11px] text-zinc-400">
-                    Accept any bid to lock ride
+                    Sorted: Lowest bid first
                   </span>
                 </div>
 
@@ -764,22 +788,31 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                       Abhi kisi driver ne bid nahi daala hai...
                     </p>
                     <p className="mt-1 text-xs text-zinc-400">
-                      Drivers apna bid price type karke bhejenge, jiska price theek lage use Accept karo.
+                      Drivers apna bid price bhejenge, lowest bid sabse upar dikhega.
                     </p>
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {activeRiderBids.map((bid) => (
+                    {activeRiderBids.map((bid, idx) => (
                       <div
                         key={bid.captainId}
-                        className={`space-y-3 p-4 ${insetCard} border-white/15`}
+                        className={`space-y-3 p-4 ${insetCard} ${
+                          idx === 0 ? 'border-[#c6ff00]/35' : 'border-white/15'
+                        }`}
                       >
-                        <div className="flex items-start justify-between">
+                        <div className="flex items-start justify-between gap-2">
                           <div>
-                            <span className="block text-[11px] text-zinc-400">
-                              Driver Bid Price
-                            </span>
-                            <p className={`font-mono text-2xl font-bold tabular-nums ${ACCENT_GRADIENT_TEXT}`}>
+                            <div className="flex items-center gap-2">
+                              <span className="text-[11px] text-zinc-400">Driver Bid Price</span>
+                              {idx === 0 && (
+                                <span className="rounded-full border border-[#c6ff00]/30 bg-[#c6ff00]/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#c6ff00]">
+                                  Lowest Bid
+                                </span>
+                              )}
+                            </div>
+                            <p
+                              className={`mt-0.5 font-mono text-2xl font-bold tabular-nums ${ACCENT_GRADIENT_TEXT}`}
+                            >
                               {APP_CONFIG.currencySymbol}
                               {bid.offeredFare.toLocaleString('en-IN')}
                             </p>
@@ -821,10 +854,10 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleRiderAcceptBid(activeRiderRide, bid)}
+                            onClick={() => handlePromptLockBid(activeRiderRide, bid)}
                             className="h-11 cursor-pointer rounded-xl bg-[#c6ff00] text-sm font-bold text-black shadow-[0_0_18px_rgba(198,255,0,0.22)] transition hover:bg-[#d4ff33]"
                           >
-                            Accept & Lock
+                            Accept
                           </button>
                         </div>
                       </div>
@@ -949,7 +982,9 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
               />
             </div>
 
-            <label className={`flex cursor-pointer items-center justify-between px-4 py-3 text-xs font-medium text-zinc-300 transition hover:border-white/20 ${insetCard}`}>
+            <label
+              className={`flex cursor-pointer items-center justify-between px-4 py-3 text-xs font-medium text-zinc-300 transition hover:border-white/20 ${insetCard}`}
+            >
               <span>Do you want your friends to see and share ride with you?</span>
               <input
                 type="checkbox"
@@ -966,7 +1001,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
           </RgbPanel>
         )
       ) : (
-        /* ================= DRIVER / CAPTAIN CONSOLE (BID ONLY; CANNOT FINALIZE LOCK) ================= */
+        /* ================= DRIVER / CAPTAIN CONSOLE (BID ONLY; CANNOT LOCK RIDES) ================= */
         <div className="mx-auto max-w-2xl space-y-4">
           {isCaptainLocked && captainProfile ? (
             <RgbPanel
@@ -1095,7 +1130,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                     Open Ride Requests ({searchingRides.length})
                   </h2>
                 </div>
-                <span className="text-xs text-zinc-400">Rider locks ride on bid accept</span>
+                <span className="text-xs text-zinc-400">Send bid price only · Rider locks ride</span>
               </div>
 
               {searchingRides.length === 0 ? (
@@ -1178,6 +1213,49 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
               )}
             </RgbPanel>
           )}
+        </div>
+      )}
+
+      {/* RIDER FINAL LOCK CONFIRMATION POPUP */}
+      {pendingLockConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <RgbPanel className="w-full max-w-md" surfaceClassName="space-y-5 p-6">
+            <div>
+              <p className={`${eyebrow} ${ACCENT_GRADIENT_TEXT}`}>Confirm Ride Lock</p>
+              <h3 className="mt-1.5 font-display text-lg font-bold text-white">
+                Do you want to lock ride at this bid &ldquo;{APP_CONFIG.currencySymbol}
+                {pendingLockConfirm.bid.offeredFare.toLocaleString('en-IN')}&rdquo; price?
+              </h3>
+              <p className="mt-2 text-xs text-zinc-400">
+                Driver: <strong className="text-zinc-200">{pendingLockConfirm.bid.captainName}</strong>{' '}
+                ({pendingLockConfirm.bid.captainVehicleNumber}) ·{' '}
+                {pendingLockConfirm.ride.pickupName} → {pendingLockConfirm.ride.dropName}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                disabled={lockingBid}
+                onClick={() => setPendingLockConfirm(null)}
+                className={`${ghostBtn} h-11 text-sm text-zinc-200`}
+              >
+                No
+              </button>
+              <button
+                type="button"
+                disabled={lockingBid}
+                onClick={handleConfirmLockBid}
+                className="h-11 cursor-pointer rounded-xl bg-[#c6ff00] text-sm font-bold text-black shadow-[0_0_20px_rgba(198,255,0,0.25)] transition hover:bg-[#d4ff33] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {lockingBid ? 'Locking...' : 'Yes'}
+              </button>
+            </div>
+          </RgbPanel>
         </div>
       )}
     </div>
