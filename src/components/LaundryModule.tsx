@@ -63,7 +63,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
   const [markingPaid, setMarkingPaid] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  // Active order ID whose QR modal is currently open (can be closed anytime by user)
+  // Active order ID whose QR is currently open (can be closed anytime by user)
   const [activeQrOrderId, setActiveQrOrderId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -241,7 +241,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
       });
       setActiveQrOrderId(order.id);
       setFeedback(
-        'Order placed! Aap QR hata kar app mein baaki kaam bhi kar sakte hain; My Orders se QR dubara khol sakte hain.'
+        'Order placed! Aap QR hide karke app mein baaki kaam bhi kar sakte hain; My Orders se Pay Now dabakar QR dubara khol sakte hain.'
       );
     } finally {
       setMarkingPaid(false);
@@ -261,7 +261,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
 
   return (
     <div className="space-y-6 [color-scheme:dark]">
-      {/* QR Payment Modal — user can close anytime to continue using the app */}
+      {/* QR Payment Modal — dismissible anytime so user can use other app features */}
       {activeQrOrder && (
         <div
           role="dialog"
@@ -286,8 +286,8 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-zinc-400">
                   {isPaidPendingApproval
-                    ? 'Order placed hai. Aap QR hide karke app mein baaki kaam bhi kar sakte hain—jab tak admin approve na kare, My Orders se View QR se ye QR khul sakta hai.'
-                    : `Advance of ${APP_CONFIG.currencySymbol}${ADVANCE_PER_ITEM} per item (${qrItemCount} items) is collected in advance and will be compensated in your order.`}
+                    ? 'Aapka order place ho chuka hai. Aap QR hide karke app mein baaki kaam bhi kar sakte hain; admin approval tak My Orders se Pay Now se QR khul sakta hai.'
+                    : `To be paid before order pickup, for confirming your order! It'll be compensated from your final bill during drop off.`}
                 </p>
               </div>
 
@@ -311,7 +311,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
               </div>
               <div className="flex items-center justify-between border-t border-white/10 pt-2 text-[11px] text-zinc-400">
                 <span>Order Total: {APP_CONFIG.currencySymbol}{activeQrOrder.totalAmount}</span>
-                <span>Compensated in order</span>
+                <span>Compensated in final bill</span>
               </div>
             </div>
 
@@ -566,8 +566,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                   <div className={`space-y-1 px-4 py-3 text-xs ${insetCard}`}>
                     <div className="flex items-center justify-between">
                       <span className="text-zinc-400">
-                        Advance ({APP_CONFIG.currencySymbol}
-                        {ADVANCE_PER_ITEM} × {totalCount} items)
+                        Advance Payment Amount:
                       </span>
                       <span className="font-mono font-bold text-emerald-300 tabular-nums">
                         {APP_CONFIG.currencySymbol}
@@ -575,7 +574,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                       </span>
                     </div>
                     <p className="text-[11px] text-zinc-500">
-                      Advance will be compensated in your order.
+                      To be paid before order pickup, for confirming your order! It&apos;ll be compensated from your final bill during drop off.
                     </p>
                   </div>
                 )}
@@ -665,7 +664,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                         <span className={isApproved ? 'text-emerald-300' : 'text-amber-300'}>
                           {isApproved
                             ? 'Payment Approved'
-                            : 'Waiting for Admin Approval'}
+                            : 'will be adjusted in final bill'}
                         </span>
                       </p>
                     </div>
@@ -686,7 +685,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                           className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
                         >
                           <QrCode className="h-3.5 w-3.5" />
-                          <span>View QR</span>
+                          <span>Pay Now</span>
                         </button>
                       )}
                     </div>
@@ -708,3 +707,4 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
     </div>
   );
 };
+
