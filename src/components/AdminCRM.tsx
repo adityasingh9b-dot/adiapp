@@ -6,6 +6,7 @@ import {
   ClipboardList,
   Edit3,
   FolderPlus,
+  Lock,
   Plus,
   ShieldCheck,
   Shirt,
@@ -50,6 +51,7 @@ interface LaundryCategoryRecord {
 interface ExtendedCaptain extends CaptainProfile {
   commissionStatus?: 'clear' | 'locked_unpaid' | 'pending_admin_approval';
   commissionPaymentRef?: string;
+  currentRideId?: string | null;
   fcmToken?: string;
 }
 
@@ -198,6 +200,22 @@ export const AdminCRM: React.FC = () => {
           'fare' in r
       ),
     [rides]
+  );
+
+  const liveRides = useMemo(
+    () =>
+      rideRequestsOnly.filter(
+        (r) =>
+          r.status === 'accepted' ||
+          r.status === 'ongoing' ||
+          r.status === 'searching'
+      ),
+    [rideRequestsOnly]
+  );
+
+  const completedRides = useMemo(
+    () => rideRequestsOnly.filter((r) => r.status === 'completed'),
+    [rideRequestsOnly]
   );
 
   const categoryNames = useMemo(() => {
@@ -385,6 +403,46 @@ export const AdminCRM: React.FC = () => {
     });
     setFeedback(
       `10% commission approved & unlocked Captain ${captain.name}. New rides enabled.`
+    );
+  };
+
+  const handleToggleDriverLock = async (
+    captain: ExtendedCaptain,
+    lockAccount: boolean
+  ) => {
+    await patchNode(`${getCaptainsRtdbPath()}/${captain.captainId}`, {
+      canAcceptRides: !lockAccount,
+      commissionStatus: lockAccount ? 'locked_unpaid' : 'clear',
+      lastUpdated: Date.now(),
+    });
+    await patchNode(`${RTDB_PATHS.users}/${captain.captainId}`, {
+      canAcceptRides: !lockAccount,
+      commissionStatus: lockAccount ? 'locked_unpaid' : 'clear',
+    });
+    setFeedback(
+      lockAccount
+        ? `Locked driver ${captain.name} (${captain.phone}).`
+        : `Unlocked driver ${captain.name} (${captain.phone}).`
+    );
+  };
+
+  const handleDeleteRide = async (ride: RideRequest) => {
+    const confirmed = window.confirm(
+      `Delete ${ride.status.toUpperCase()} ride (${ride.pickupName} → ${ride.dropName})?`
+    );
+    if (!confirmed) return;
+
+    await deleteNode(`${RTDB_PATHS.rides}/${ride.id}`);
+    if (ride.captainId) {
+      await patchNode(`${getCaptainsRtdbPath()}/${ride.captainId}`, {
+        currentRideId: null,
+        lastUpdated: Date.now(),
+      });
+    }
+    setFeedback(
+      `Deleted ride ${ride.pickupName} → ${ride.dropName}${
+        ride.otp ? ` (OTP: ${ride.otp})` : ''
+      }.`
     );
   };
 
@@ -735,231 +793,381 @@ export const AdminCRM: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 3: Rides & Drivers CRM (Register / Delete Drivers + 10% Commission Approval) */}
+      {/* TAB 3: Rides & Drivers CRM (Register / Delete Drivers + 10% Commission Approval + Lock/Unlock) */}
       {activeTab === 'captains' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Register Driver Form */}
-          <form
-            onSubmit={handleRegisterDriver}
-            className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4 lg:col-span-5"
-          >
-            <div className="flex items-center gap-2">
-              <UserPlus className="h-5 w-5 text-blue-700" />
-              <h2 className="font-display text-lg font-bold text-slate-900">
-                Register Driver Account
-              </h2>
-            </div>
-            <p className="text-xs text-slate-500">
-              Driver signs in on the main login screen with 10-digit Phone + Passkey.
-            </p>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">
-                Driver Full Name
-              </label>
-              <input
-                type="text"
-                required
-                value={driverName}
-                onChange={(e) => setDriverName(e.target.value)}
-                placeholder="e.g., Ramesh Kumar"
-                className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  10-Digit Phone
-                </label>
-                <input
-                  type="tel"
-                  required
-                  maxLength={10}
-                  inputMode="numeric"
-                  value={driverPhone}
-                  onChange={(e) =>
-                    setDriverPhone(e.target.value.replace(/\D/g, ''))
-                  }
-                  placeholder="9876543210"
-                  className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Passkey / Password
-                </label>
-                <input
-                  type="text"
-                  required
-                  minLength={4}
-                  value={driverPassword}
-                  onChange={(e) => setDriverPassword(e.target.value)}
-                  placeholder="Min 4 chars"
-                  className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Vehicle Type
-                </label>
-                <select
-                  value={driverVehicleType}
-                  onChange={(e) =>
-                    setDriverVehicleType(e.target.value as VehicleTypeId)
-                  }
-                  className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
-                >
-                  {VEHICLE_TYPES.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Vehicle Number
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={driverVehicleNumber}
-                  onChange={(e) =>
-                    setDriverVehicleNumber(e.target.value.toUpperCase())
-                  }
-                  placeholder="PB-12-RPR-108"
-                  className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={creatingDriver}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60 cursor-pointer"
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Register Driver Form */}
+            <form
+              onSubmit={handleRegisterDriver}
+              className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4 lg:col-span-5"
             >
-              <UserPlus className="h-4 w-4" />
-              <span>{creatingDriver ? 'Creating Driver...' : 'Register Driver'}</span>
-            </button>
-          </form>
-
-          {/* Registered Drivers & 10% Commission Approvals */}
-          <div className="space-y-4 lg:col-span-7">
-            {captains.length === 0 ? (
-              <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center">
-                <Car className="mx-auto h-8 w-8 text-slate-400" />
-                <p className="mt-2 text-sm font-semibold text-slate-800">
-                  No Drivers registered yet under rides/captains
-                </p>
+              <div className="flex items-center gap-2">
+                <UserPlus className="h-5 w-5 text-blue-700" />
+                <h2 className="font-display text-lg font-bold text-slate-900">
+                  Register Driver Account
+                </h2>
               </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                {captains.map((cap) => {
-                  const locked = !cap.canAcceptRides || cap.pendingCommission > 0;
-                  const awaitingAdmin =
-                    cap.commissionStatus === 'pending_admin_approval';
+              <p className="text-xs text-slate-500">
+                Driver signs in on the main login screen with 10-digit Phone + Passkey.
+              </p>
 
-                  return (
-                    <div
-                      key={cap.captainId}
-                      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-xs text-slate-500">
-                            {cap.vehicleType.toUpperCase()} · {cap.vehicleNumber}
-                          </p>
-                          <h3 className="mt-0.5 font-display text-base font-bold text-slate-900">
-                            {cap.name}
-                          </h3>
-                          <p className="font-mono text-xs text-slate-600">
-                            {cap.phone}
-                          </p>
-                          {cap.fcmToken && (
-                            <p className="mt-0.5 text-[10px] font-medium text-emerald-700">
-                              FCM Token Active
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Driver Full Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={driverName}
+                  onChange={(e) => setDriverName(e.target.value)}
+                  placeholder="e.g., Ramesh Kumar"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    10-Digit Phone
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    maxLength={10}
+                    inputMode="numeric"
+                    value={driverPhone}
+                    onChange={(e) =>
+                      setDriverPhone(e.target.value.replace(/\D/g, ''))
+                    }
+                    placeholder="9876543210"
+                    className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Passkey / Password
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={4}
+                    value={driverPassword}
+                    onChange={(e) => setDriverPassword(e.target.value)}
+                    placeholder="Min 4 chars"
+                    className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Vehicle Type
+                  </label>
+                  <select
+                    value={driverVehicleType}
+                    onChange={(e) =>
+                      setDriverVehicleType(e.target.value as VehicleTypeId)
+                    }
+                    className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                  >
+                    {VEHICLE_TYPES.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Vehicle Number
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={driverVehicleNumber}
+                    onChange={(e) =>
+                      setDriverVehicleNumber(e.target.value.toUpperCase())
+                    }
+                    placeholder="PB-12-RPR-108"
+                    className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={creatingDriver}
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60 cursor-pointer"
+              >
+                <UserPlus className="h-4 w-4" />
+                <span>{creatingDriver ? 'Creating Driver...' : 'Register Driver'}</span>
+              </button>
+            </form>
+
+            {/* Registered Drivers, Lock Control & 10% Commission Approvals */}
+            <div className="space-y-4 lg:col-span-7">
+              {captains.length === 0 ? (
+                <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center">
+                  <Car className="mx-auto h-8 w-8 text-slate-400" />
+                  <p className="mt-2 text-sm font-semibold text-slate-800">
+                    No Drivers registered yet under rides/captains
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {captains.map((cap) => {
+                    const locked =
+                      !cap.canAcceptRides ||
+                      (cap.pendingCommission || 0) > 0 ||
+                      cap.commissionStatus === 'locked_unpaid';
+                    const awaitingAdmin =
+                      cap.commissionStatus === 'pending_admin_approval';
+
+                    return (
+                      <div
+                        key={cap.captainId}
+                        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-xs text-slate-500">
+                              {cap.vehicleType.toUpperCase()} · {cap.vehicleNumber}
                             </p>
-                          )}
+                            <h3 className="mt-0.5 font-display text-base font-bold text-slate-900">
+                              {cap.name}
+                            </h3>
+                            <p className="font-mono text-xs text-slate-600">
+                              {cap.phone}
+                            </p>
+                            {cap.fcmToken && (
+                              <p className="mt-0.5 text-[10px] font-medium text-emerald-700">
+                                FCM Token Active
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`text-[11px] font-bold ${
+                                awaitingAdmin
+                                  ? 'text-blue-700'
+                                  : locked
+                                    ? 'text-amber-700'
+                                    : 'text-emerald-700'
+                              }`}
+                            >
+                              {awaitingAdmin
+                                ? 'APPROVAL DUE'
+                                : locked
+                                  ? 'LOCKED'
+                                  : 'ACTIVE'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteDriver(cap)}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 cursor-pointer"
+                              aria-label={`Delete driver ${cap.name}`}
+                              title="Delete Driver"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         </div>
 
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`text-[11px] font-bold ${
-                              awaitingAdmin
-                                ? 'text-blue-700'
-                                : locked
-                                  ? 'text-amber-700'
-                                  : 'text-emerald-700'
-                            }`}
-                          >
-                            {awaitingAdmin
-                              ? 'APPROVAL DUE'
-                              : locked
-                                ? 'LOCKED'
-                                : 'ACTIVE'}
+                        {cap.commissionPaymentRef && (
+                          <p className="rounded-xl bg-blue-50 px-3 py-1.5 font-mono text-[11px] text-blue-900">
+                            Ref: {cap.commissionPaymentRef}
+                          </p>
+                        )}
+
+                        <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 text-xs tabular-nums">
+                          <div>
+                            <p className="text-slate-500">Rides</p>
+                            <p className="font-mono font-bold text-slate-900">
+                              {cap.totalCompletedRides || 0}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-slate-500">Earnings</p>
+                            <p className="font-mono font-bold text-slate-900">
+                              {APP_CONFIG.currencySymbol}
+                              {cap.totalEarnings || 0}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-slate-500">10% Due</p>
+                            <p className="font-mono font-bold text-amber-700">
+                              {APP_CONFIG.currencySymbol}
+                              {cap.pendingCommission || 0}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col gap-2">
+                          {((cap.pendingCommission || 0) > 0 || awaitingAdmin) && (
+                            <button
+                              type="button"
+                              onClick={() => handleUnlockCaptain(cap)}
+                              className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                            >
+                              <Unlock className="h-4 w-4" />
+                              <span>Approve 10% & Unlock Driver</span>
+                            </button>
+                          )}
+
+                          {cap.canAcceptRides !== false ? (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleDriverLock(cap, true)}
+                              className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                            >
+                              <Lock className="h-3.5 w-3.5" />
+                              <span>Lock Driver Account</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleDriverLock(cap, false)}
+                              className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+                            >
+                              <Unlock className="h-3.5 w-3.5" />
+                              <span>Unlock Driver Account</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Live Rides (OTP Stuck / Active) & Completed Rides */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-lg font-bold text-slate-900">
+                  Live Rides ({liveRides.length})
+                </h2>
+                <span className="text-xs text-slate-500">
+                  OTP / Active Rides
+                </span>
+              </div>
+
+              {liveRides.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  No active or OTP-stuck live rides right now.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {liveRides.map((ride) => (
+                    <div
+                      key={ride.id}
+                      className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 text-xs"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-md bg-amber-100 px-2 py-0.5 font-mono text-[11px] font-bold uppercase text-amber-900">
+                            {ride.status}
                           </span>
+                          <span className="font-mono font-bold text-blue-800">
+                            OTP: {ride.otp || '—'}
+                          </span>
+                          <span className="font-mono font-bold text-slate-900 tabular-nums">
+                            {APP_CONFIG.currencySymbol}
+                            {ride.fare}
+                          </span>
+                        </div>
+                        <p className="truncate font-bold text-slate-900">
+                          {ride.pickupName} → {ride.dropName}
+                        </p>
+                        <p className="text-slate-500">
+                          Rider: {ride.riderName}
+                          {ride.captainName ? ` · Captain: ${ride.captainName}` : ''}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteRide(ride)}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-red-600 px-3 text-xs font-semibold text-white hover:bg-red-700 cursor-pointer shrink-0"
+                        title="Delete Ride"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Delete</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-lg font-bold text-slate-900">
+                  Completed Rides ({completedRides.length})
+                </h2>
+                <span className="text-xs text-slate-500">
+                  Fare & 10% Commission
+                </span>
+              </div>
+
+              {completedRides.length === 0 ? (
+                <p className="text-xs text-slate-500">No completed rides yet.</p>
+              ) : (
+                <div className="space-y-3">
+                  {completedRides.map((ride) => {
+                    const fee =
+                      ride.commissionAmount ?? Math.round((ride.fare || 0) * 0.1);
+                    return (
+                      <div
+                        key={ride.id}
+                        className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-bold text-slate-900">
+                            {ride.pickupName} → {ride.dropName}
+                          </p>
+                          <p className="mt-0.5 text-slate-500">
+                            Rider: {ride.riderName}
+                            {ride.captainName
+                              ? ` · Captain: ${ride.captainName}`
+                              : ''}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-3 shrink-0">
+                          <div className="text-right font-mono tabular-nums">
+                            <p className="font-bold text-slate-900">
+                              {APP_CONFIG.currencySymbol}
+                              {ride.fare}
+                            </p>
+                            <p className="text-[11px] font-semibold text-emerald-700">
+                              10%: {APP_CONFIG.currencySymbol}
+                              {fee}
+                            </p>
+                          </div>
                           <button
                             type="button"
-                            onClick={() => handleDeleteDriver(cap)}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 cursor-pointer"
-                            aria-label={`Delete driver ${cap.name}`}
-                            title="Delete Driver"
+                            onClick={() => handleDeleteRide(ride)}
+                            className="flex h-9 w-9 items-center justify-center rounded-xl border border-red-200 text-red-700 hover:bg-red-50 cursor-pointer"
+                            aria-label={`Delete completed ride ${ride.id}`}
+                            title="Delete Ride"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </div>
-
-                      {cap.commissionPaymentRef && (
-                        <p className="rounded-xl bg-blue-50 px-3 py-1.5 font-mono text-[11px] text-blue-900">
-                          Ref: {cap.commissionPaymentRef}
-                        </p>
-                      )}
-
-                      <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 text-xs tabular-nums">
-                        <div>
-                          <p className="text-slate-500">Rides</p>
-                          <p className="font-mono font-bold text-slate-900">
-                            {cap.totalCompletedRides || 0}
-                          </p>
-                        </div>
-                        <div>
-                          <p className="text-slate-500">Earnings</p>
-                          <p className="font-mono font-bold text-slate-900">
-                            {APP_CONFIG.currencySymbol}
-                            {cap.totalEarnings || 0}
-                          </p>
-                        </div>
-                        <div>
-                          <p className="text-slate-500">10% Due</p>
-                          <p className="font-mono font-bold text-amber-700">
-                            {APP_CONFIG.currencySymbol}
-                            {cap.pendingCommission || 0}
-                          </p>
-                        </div>
-                      </div>
-
-                      {locked && (
-                        <button
-                          type="button"
-                          onClick={() => handleUnlockCaptain(cap)}
-                          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-slate-900 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
-                        >
-                          <Unlock className="h-4 w-4" />
-                          <span>Approve 10% & Unlock Driver</span>
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+                    );
+                  })}
+                </div>
+              )}
+            </section>
           </div>
         </div>
       )}

@@ -3,7 +3,6 @@ import {
   Ambulance,
   Car,
   CheckCircle2,
-  Database,
   Home,
   LogOut,
   ShieldCheck,
@@ -257,14 +256,6 @@ export default function App() {
                   : `Pay 10% Commission (${APP_CONFIG.currencySymbol}${captainProfile.pendingCommission})`}
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="h-10 w-full rounded-xl border border-slate-700 text-xs font-semibold text-slate-300 hover:bg-slate-800 cursor-pointer"
-            >
-              Sign Out
-            </button>
           </div>
         </div>
       )}
@@ -350,17 +341,6 @@ export default function App() {
 
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton compact />
-            {!isCaptainUser && (
-              <button
-                type="button"
-                onClick={() => setShowFirebaseModal(true)}
-                className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
-                aria-label="Database Setup"
-                title="Database Setup"
-              >
-                <Database className="h-4 w-4" />
-              </button>
-            )}
             <button
               type="button"
               onClick={handleSignOut}
@@ -494,3 +474,4 @@ export default function App() {
     </div>
   );
 }
+
