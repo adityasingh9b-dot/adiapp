@@ -135,6 +135,11 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     [rides]
   );
 
+  const captainVehicleType: VehicleTypeId = useMemo(
+    () => captainProfile?.vehicleType || user.vehicleType || 'auto',
+    [captainProfile?.vehicleType, user.vehicleType]
+  );
+
   const pickupLocation = useMemo(
     () => CAMPUS_LOCATIONS.find((l) => l.id === pickupId) || CAMPUS_LOCATIONS[0],
     [pickupId]
@@ -221,15 +226,18 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     [rideRequestsOnly, user.uid, isCaptainRole]
   );
 
-  // Available searching rides for Captain
+  // Available searching rides filtered by Captain's registered vehicleType
   const searchingRides = useMemo(
     () =>
       isCaptainRole
         ? rideRequestsOnly.filter(
-            (r) => r.status === 'searching' && r.riderId !== user.uid
+            (r) =>
+              r.status === 'searching' &&
+              r.riderId !== user.uid &&
+              r.vehicleType === captainVehicleType
           )
         : [],
-    [rideRequestsOnly, user.uid, isCaptainRole]
+    [rideRequestsOnly, user.uid, isCaptainRole, captainVehicleType]
   );
 
   // Live moving Captain marker simulation along route when ongoing
@@ -379,6 +387,13 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     setCaptainBusy(true);
     try {
       const cap = await ensureCaptainRecord();
+      const activeVehicle = cap.vehicleType || captainVehicleType;
+      if (ride.vehicleType !== activeVehicle) {
+        setErrorMessage(
+          `This ride requires ${ride.vehicleType.toUpperCase()}, while your registered vehicle is ${activeVehicle.toUpperCase()}.`
+        );
+        return;
+      }
       if (!cap.canAcceptRides || cap.pendingCommission > 0) {
         setErrorMessage(
           `Ride acceptance blocked. Clear 10% commission (${APP_CONFIG.currencySymbol}${cap.pendingCommission}) and get Admin approval.`
@@ -433,6 +448,13 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     setCaptainBusy(true);
     try {
       const cap = await ensureCaptainRecord();
+      const activeVehicle = cap.vehicleType || captainVehicleType;
+      if (ride.vehicleType !== activeVehicle) {
+        setErrorMessage(
+          `You can only bid on ${activeVehicle.toUpperCase()} rides.`
+        );
+        return;
+      }
       if (!cap.canAcceptRides || cap.pendingCommission > 0) {
         setErrorMessage(
           `Bidding locked. Clear 10% commission (${APP_CONFIG.currencySymbol}${cap.pendingCommission}) and get Admin approval.`
@@ -447,7 +469,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
         captainName: cap.name,
         captainPhone: cap.phone,
         captainVehicleNumber: cap.vehicleNumber,
-        vehicleType: cap.vehicleType || ride.vehicleType,
+        vehicleType: activeVehicle,
         offeredFare: bidAmount,
         etaMinutes: Number.isFinite(parsedEta) ? parsedEta : 5,
         status: 'pending',
@@ -654,11 +676,13 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
         <div>
           <p className="text-xs font-medium text-slate-500">
             {isCaptainRole
-              ? 'Available Ride Offers · Counter-Bidding · Live Map · 10% Fee Model'
+              ? `${captainVehicleType.toUpperCase()} Ride Offers · Counter-Bidding · Live Map · 10% Fee Model`
               : 'Offer Your Fare · Captain Counter-Bids · Live Map · 10% Fee Model'}
           </p>
           <h1 className="mt-1 font-display text-2xl font-bold text-slate-900">
-            {isCaptainRole ? 'Captain Ride Console' : 'Cab, Auto & Co-Rider Hub'}
+            {isCaptainRole
+              ? `Captain Ride Console (${captainVehicleType.toUpperCase()})`
+              : 'Cab, Auto & Co-Rider Hub'}
           </h1>
         </div>
 
@@ -1201,7 +1225,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                   <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
                     <div className="flex items-center justify-between">
                       <h2 className="font-display text-lg font-bold text-slate-900">
-                        Available Ride Requests ({searchingRides.length})
+                        Available {captainVehicleType.toUpperCase()} Rides ({searchingRides.length})
                       </h2>
                       <span className="text-xs font-semibold text-emerald-700">
                         Unlocked
@@ -1210,7 +1234,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
 
                     {searchingRides.length === 0 ? (
                       <p className="rounded-2xl bg-slate-50 p-5 text-center text-xs text-slate-500">
-                        No available ride requests right now. New offers appear live.
+                        No {captainVehicleType.toUpperCase()} ride requests right now. Matching rides appear live.
                       </p>
                     ) : (
                       <div className="space-y-3">
