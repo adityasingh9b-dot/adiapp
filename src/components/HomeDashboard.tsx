@@ -98,24 +98,25 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       {/* Hero greeting & account summary */}
       <RgbPanel surfaceClassName="p-6 sm:p-7">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
+              Hello, {firstName}
+            </h1>
 
+            <p
+              className={`${eyebrow} mt-1.5 flex flex-col gap-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2`}
+            >
+              <span className="lowercase">{user.email?.toLowerCase()}</span>
+              <span className="hidden sm:inline" aria-hidden="true">
+                ·
+              </span>
+              <span>{user.phone}</span>
+            </p>
 
-<div>
-  <h1 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
-    Hello, {firstName}
-  </h1>
-
-  <p className={`${eyebrow} mt-1.5 flex flex-col gap-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2`}>
-    <span className="lowercase">{user.email?.toLowerCase()}</span>
-    <span className="hidden sm:inline" aria-hidden="true">·</span>
-    <span>{user.phone}</span>
-  </p>
-
-  <p className="mt-1.5 text-sm text-zinc-400">
-    Access campus shopping, dry cleaning, cab & co-rider sharing, and 24×7 emergency support.
-  </p>
-</div>
-
+            <p className="mt-1.5 text-sm text-zinc-400">
+              Access campus shopping, dry cleaning, cab & co-rider sharing, and 24×7 emergency support.
+            </p>
+          </div>
 
           <div className="flex flex-wrap items-center gap-3">
             <button
@@ -126,13 +127,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               <Car className="h-4 w-4" />
               <span>Book Ride</span>
             </button>
+
             <button
               type="button"
-              onClick={() => onNavigate('ambulance')}
-              className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl border border-red-400/30 bg-red-500/10 px-4 py-2.5 text-sm font-semibold text-red-300 transition hover:bg-red-500/20"
+              onClick={() => onNavigate('laundry')}
+              className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl border border-emerald-400/35 bg-emerald-500/12 px-4 py-2.5 text-sm font-semibold text-emerald-200 transition hover:bg-emerald-500/20"
             >
-              <Ambulance className="h-4 w-4" />
-              <span>24×7 SOS</span>
+              <Shirt className="h-4 w-4" />
+              <span>Laundry</span>
             </button>
           </div>
         </div>
