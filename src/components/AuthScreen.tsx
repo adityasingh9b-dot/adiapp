@@ -246,7 +246,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({onAuthenticated}) => {
                   ))}
                 </span>
                 <p className="text-xs font-semibold tracking-wide text-emerald-200">
-                  AdiAPP: IITRPR SuperApp
+                  AdiAPP: IITRPR SuperApp 🚀
                 </p>
               </div>
 
