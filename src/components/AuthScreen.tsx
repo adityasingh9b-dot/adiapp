@@ -28,9 +28,9 @@ type AuthTab = 'signin' | 'register';
 const RGB = ['#4285F4', '#EA4335', '#FBBC05', '#34A853'];
 
 const HERO_ITEMS = [
-  {color: '#FBBC05', title: 'Heera Campus Store', hint: 'Embedded shopping'},
-  {color: '#34A853', title: 'Dry Clean & Laundry', hint: 'Hostel pickup & live status'},
-  {color: '#4285F4', title: 'Cab, Auto & Co-Riders', hint: '±2 hr ride sharing'},
+  {color: '#FBBC05', title: 'AdiMart', hint: 'Daily Grocer Store'},
+  {color: '#34A853', title: 'Dry Clean & Laundry', hint: 'Hostel pickup & drop'},
+  {color: '#4285F4', title: 'Cab, Auto & Co-Riders', hint: 'ride sharing'},
   {color: '#EA4335', title: '24×7 Ambulance SOS', hint: 'One-tap dial & GPS dispatch'},
 ];
 
@@ -251,14 +251,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({onAuthenticated}) => {
               </div>
 
               <h1 className="font-display text-balance mt-4 text-3xl font-bold leading-tight sm:text-4xl">
-                One campus app for rides, laundry, shopping, and SOS.
+                One campus app for EVERYTHING!
               </h1>
               <p className="mt-4 text-sm leading-relaxed text-zinc-400">
-                Built for verified{' '}
+                Built for
                 <span className="font-mono font-medium text-sky-300">
-                  {APP_CONFIG.allowedEmailDomain}
+                  IIT Ropar
                 </span>{' '}
-                students and faculty.
+                community.
               </p>
             </div>
 
@@ -276,6 +276,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({onAuthenticated}) => {
                 </div>
               ))}
             </div>
+            
+            
           </section>
 
           {/* Sign In & Register card */}
