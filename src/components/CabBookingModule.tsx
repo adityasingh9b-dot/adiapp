@@ -56,8 +56,45 @@ interface CaptainRtdbRecord extends CaptainProfile {
   commissionPaymentRef?: string;
 }
 
+const RGB_FLASH_STYLES = `
+@keyframes rgbFlashGlow {
+  0% {
+    border-color: rgba(56, 189, 248, 0.9);
+    box-shadow: 0 0 18px rgba(56, 189, 248, 0.55), inset 0 0 10px rgba(56, 189, 248, 0.2);
+  }
+  25% {
+    border-color: rgba(168, 85, 247, 0.9);
+    box-shadow: 0 0 22px rgba(168, 85, 247, 0.6), inset 0 0 10px rgba(168, 85, 247, 0.22);
+  }
+  50% {
+    border-color: rgba(244, 63, 94, 0.9);
+    box-shadow: 0 0 22px rgba(244, 63, 94, 0.6), inset 0 0 10px rgba(244, 63, 94, 0.22);
+  }
+  75% {
+    border-color: rgba(52, 211, 153, 0.9);
+    box-shadow: 0 0 22px rgba(52, 211, 153, 0.6), inset 0 0 10px rgba(52, 211, 153, 0.22);
+  }
+  100% {
+    border-color: rgba(56, 189, 248, 0.9);
+    box-shadow: 0 0 18px rgba(56, 189, 248, 0.55), inset 0 0 10px rgba(56, 189, 248, 0.2);
+  }
+}
+
+.rgb-flash-btn {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(24, 24, 27, 0.92));
+  border: 1.5px solid rgba(56, 189, 248, 0.85);
+  color: #ffffff;
+  animation: rgbFlashGlow 2.4s linear infinite;
+}
+
+.rgb-flash-btn:hover:not(:disabled) {
+  filter: brightness(1.18);
+  transform: translateY(-1px);
+}
+`;
+
 const PRIMARY_BTN_CLS =
-  'flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#c6ff00] px-5 text-sm font-bold text-black shadow-[0_0_24px_rgba(198,255,0,0.28)] transition hover:bg-[#d4ff33] disabled:cursor-not-allowed disabled:opacity-50';
+  'rgb-flash-btn flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-50';
 
 const ACCENT_GRADIENT_TEXT =
   'bg-gradient-to-r from-sky-300 via-cyan-200 to-lime-200 bg-clip-text text-transparent';
@@ -683,11 +720,13 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
 
   return (
     <div className="space-y-4 [color-scheme:dark]">
+      <style>{RGB_FLASH_STYLES}</style>
+
       {/* Rider Mode Switcher: Ride Request vs Co-Riders */}
       {!isCaptainRole && (
         <RgbPanel surfaceClassName="flex items-center justify-between gap-3 px-4 py-2.5">
           <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-[#c6ff00] shadow-[0_0_8px_rgba(198,255,0,0.9)]" />
+            <span className="h-2 w-2 rounded-full bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.9)]" />
             <span className="text-xs font-semibold text-zinc-200">
               {activeRiderRide ? 'Driver Bids & Trip' : 'Ride Bidding'}
             </span>
@@ -698,7 +737,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
               onClick={() => setModuleTab('book')}
               className={segCls(moduleTab === 'book')}
             >
-              <Car className="h-3.5 w-3.5 text-[#c6ff00]" />
+              <Car className="h-3.5 w-3.5 text-sky-300" />
               <span>Ride</span>
             </button>
             <button
@@ -706,8 +745,8 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
               onClick={() => setModuleTab('coriders')}
               className={segCls(moduleTab === 'coriders')}
             >
-              <Users className="h-3.5 w-3.5 text-[#c6ff00]" />
-              <span>Co-Riders (±2h)</span>
+              <Users className="h-3.5 w-3.5 text-fuchsia-300" />
+              <span>Co-Riders</span>
             </button>
           </div>
         </RgbPanel>
@@ -761,7 +800,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                   · {formatTripTime(activeRiderRide.departureTimestamp)}
                 </p>
               </div>
-              <div className={`px-3 py-1.5 text-right ${insetCard} border-[#c6ff00]/30`}>
+              <div className={`px-3 py-1.5 text-right ${insetCard} border-sky-400/30`}>
                 <span
                   className={`block text-[10px] font-bold uppercase tracking-wider ${ACCENT_GRADIENT_TEXT}`}
                 >
@@ -797,7 +836,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                       <div
                         key={bid.captainId}
                         className={`space-y-3 p-4 ${insetCard} ${
-                          idx === 0 ? 'border-[#c6ff00]/35' : 'border-white/15'
+                          idx === 0 ? 'border-sky-400/40' : 'border-white/15'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
@@ -805,7 +844,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                             <div className="flex items-center gap-2">
                               <span className="text-[11px] text-zinc-400">Driver Bid Price</span>
                               {idx === 0 && (
-                                <span className="rounded-full border border-[#c6ff00]/30 bg-[#c6ff00]/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#c6ff00]">
+                                <span className="rounded-full border border-sky-400/35 bg-sky-400/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-sky-300">
                                   Lowest Bid
                                 </span>
                               )}
@@ -855,7 +894,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                           <button
                             type="button"
                             onClick={() => handlePromptLockBid(activeRiderRide, bid)}
-                            className="h-11 cursor-pointer rounded-xl bg-[#c6ff00] text-sm font-bold text-black shadow-[0_0_18px_rgba(198,255,0,0.22)] transition hover:bg-[#d4ff33]"
+                            className="rgb-flash-btn h-11 cursor-pointer rounded-xl text-sm font-bold transition"
                           >
                             Accept
                           </button>
@@ -886,7 +925,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                   {activeRiderRide.captainPhone && (
                     <a
                       href={`tel:${activeRiderRide.captainPhone}`}
-                      className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#c6ff00] px-4 text-sm font-bold text-black shadow-[0_0_18px_rgba(198,255,0,0.24)] transition hover:bg-[#d4ff33]"
+                      className="rgb-flash-btn inline-flex h-11 items-center gap-2 rounded-xl px-4 text-sm font-bold transition"
                     >
                       <Phone className="h-4 w-4" />
                       <span>Call Driver</span>
@@ -899,7 +938,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                   </p>
                   <p className="mt-1 text-xs text-zinc-400">
                     Trip start karne ke liye driver ko OTP{' '}
-                    <strong className="text-[#c6ff00]">{activeRiderRide.otp}</strong> batayein.
+                    <strong className="text-sky-300">{activeRiderRide.otp}</strong> batayein.
                   </p>
                 </div>
               </div>
@@ -956,7 +995,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                       onClick={() => setVehicleType(v.id)}
                       className={`flex cursor-pointer flex-col items-start rounded-xl border px-3.5 py-2.5 text-left transition ${
                         active
-                          ? 'border-sky-400/70 bg-white/[0.08] text-white shadow-[0_0_18px_rgba(56,189,248,0.2)] ring-1 ring-sky-400/40'
+                          ? 'rgb-flash-btn text-white'
                           : 'border-white/10 bg-black/40 text-zinc-300 hover:border-white/20 hover:bg-white/[0.05]'
                       }`}
                     >
@@ -990,7 +1029,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                 type="checkbox"
                 checked={allowSharing}
                 onChange={(e) => setAllowSharing(e.target.checked)}
-                className="h-4 w-4 rounded accent-[#c6ff00]"
+                className="h-4 w-4 rounded accent-sky-400"
               />
             </label>
 
@@ -1097,7 +1136,12 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
               ) : (
                 <div className="space-y-3 border-t border-white/10 pt-4">
                   <p className="text-xs text-zinc-400">
-                    
+                    Complete karne par 10% commission (
+                    <strong className="text-white">
+                      {APP_CONFIG.currencySymbol}
+                      {Math.round(activeCaptainRide.fare * 0.1)}
+                    </strong>
+                    ) calculate hoga.
                   </p>
                   <button
                     type="button"
@@ -1195,7 +1239,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                             type="button"
                             disabled={captainBusy}
                             onClick={() => handleSubmitDriverBid(ride)}
-                            className="col-span-4 inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#c6ff00] text-xs font-bold text-black shadow-[0_0_16px_rgba(198,255,0,0.22)] transition hover:bg-[#d4ff33] disabled:cursor-not-allowed disabled:opacity-50"
+                            className="rgb-flash-btn col-span-4 inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             <Gavel className="h-3.5 w-3.5" />
                             <span>{myExistingBid ? 'Update Bid' : 'Send Bid'}</span>
@@ -1245,7 +1289,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                 type="button"
                 disabled={lockingBid}
                 onClick={handleConfirmLockBid}
-                className="h-11 cursor-pointer rounded-xl bg-[#c6ff00] text-sm font-bold text-black shadow-[0_0_20px_rgba(198,255,0,0.25)] transition hover:bg-[#d4ff33] disabled:cursor-not-allowed disabled:opacity-50"
+                className="rgb-flash-btn h-11 cursor-pointer rounded-xl text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {lockingBid ? 'Locking...' : 'Yes'}
               </button>
