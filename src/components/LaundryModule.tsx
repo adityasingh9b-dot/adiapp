@@ -552,7 +552,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                     <div className="flex items-center justify-between">
                       <span className="text-zinc-400">
                         Advance Payment Amount:
-                        {ADVANCE_PER_ITEM} × {totalCount} items)
+                        
                       </span>
                       <span className="font-mono font-bold text-emerald-300 tabular-nums">
                         {APP_CONFIG.currencySymbol}
@@ -560,7 +560,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                       </span>
                     </div>
                     <p className="text-[11px] text-zinc-500">
-                      Advance will be compensated in your order.
+                     To be paid before order pickup, for confirming your order! It'll be compensated from your final bill during drop off.
                     </p>
                   </div>
                 )}
