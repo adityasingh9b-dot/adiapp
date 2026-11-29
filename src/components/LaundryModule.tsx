@@ -47,6 +47,41 @@ interface LaundryCategoryRecord {
   name: string;
 }
 
+async function notifyTelegramLaundryBooked(
+  order: Omit<ExtendedLaundryOrder, 'id'>,
+  orderId: string
+): Promise<void> {
+  const itemCount = order.items.reduce((sum, i) => sum + i.quantity, 0);
+  const advanceAmt = order.advanceAmount ?? itemCount * ADVANCE_PER_ITEM;
+  const remainingTotal = Math.max(0, (order.totalAmount || 0) - advanceAmt);
+  const itemsLine = order.items
+    .map((i) => `${i.quantity}x ${i.name} (${i.category})`)
+    .join(', ');
+
+  const message = [
+    `🧺 *New Laundry Order (#${orderId.slice(-6).toUpperCase()})*`,
+    `Customer Name: ${order.userName}`,
+    `Phone: ${order.userPhone}`,
+    `IIT Ropar, Hostel: ${order.hostel}`,
+    `Items: ${itemsLine}`,
+    `Total: ${APP_CONFIG.currencySymbol}${remainingTotal}`,
+    `Note: ${order.notes || ''}`,
+  ].join('\n\n\n');
+
+  try {
+    const res = await fetch('/api/notify-laundry', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({text: message}),
+    });
+    if (!res.ok) {
+      console.warn('Telegram laundry alert failed:', await res.text());
+    }
+  } catch (err) {
+    console.error('Failed to send Telegram laundry alert:', err);
+  }
+}
+
 export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
   const [adminCategories, setAdminCategories] = useState<string[]>([]);
   const [services, setServices] = useState<LaundryServiceItem[]>([]);
@@ -213,6 +248,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
         updatedAt: now,
       };
       const createdId = await pushNode(RTDB_PATHS.laundryOrders, orderPayload);
+      void notifyTelegramLaundryBooked(orderPayload, createdId);
       setQuantities({});
       setHostel('');
       setNotes('');
@@ -707,4 +743,3 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
     </div>
   );
 };
-
