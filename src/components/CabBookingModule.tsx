@@ -107,6 +107,8 @@ function getCaptainPath(uid: string): string {
   return `${RTDB_PATHS.rides}/captains/${uid}`;
 }
 
+
+
 async function notifyTelegramRideBooked(params: {
   vehicleLabel: string;
   pickupName: string;
@@ -120,16 +122,6 @@ async function notifyTelegramRideBooked(params: {
   riderEmail: string;
   otp: string;
 }): Promise<void> {
-  const botToken = import.meta.env.TELEGRAM_BOT_TOKEN as string | undefined;
-  const chatId = import.meta.env.TELEGRAM_CHAT_ID as string | undefined;
-
-  if (!botToken || !chatId) {
-    console.warn(
-      'Telegram notification skipped: set VITE_TELEGRAM_BOT_TOKEN and VITE_TELEGRAM_CHAT_ID.'
-    );
-    return;
-  }
-
   const formattedTime = new Date(params.departureTimestamp).toLocaleString('en-IN', {
     dateStyle: 'medium',
     timeStyle: 'short',
@@ -152,19 +144,21 @@ async function notifyTelegramRideBooked(params: {
   ].join('\n');
 
   try {
-    await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+    const res = await fetch('/api/notify-ride', {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        chat_id: chatId,
-        text: message,
-        parse_mode: 'Markdown',
-      }),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: message }),
     });
+    if (!res.ok) {
+      console.warn('Telegram alert failed:', await res.text());
+    }
   } catch (err) {
     console.error('Failed to send Telegram booking alert:', err);
   }
 }
+
+
+
 
 export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   const isCaptainRole = user.role === 'captain';
