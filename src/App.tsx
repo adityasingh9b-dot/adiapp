@@ -36,19 +36,8 @@ interface LockedCaptainProfile extends CaptainProfile {
   commissionPaymentRef?: string;
 }
 
-const COMMISSION_UPI_ID = 'acpedwardlivingston@okhdfcbank';
-
-function buildCommissionUpiLink(amount: number, captainName: string): string {
-  const cleanAmount = Math.max(1, Math.round(amount));
-  const params = new URLSearchParams({
-    pa: COMMISSION_UPI_ID,
-    pn: APP_CONFIG.appName,
-    am: String(cleanAmount),
-    cu: 'INR',
-    tn: `10% Commission - ${captainName}`,
-  });
-  return `upi://pay?${params.toString()}`;
-}
+const COMMISSION_UPI_ID = 'acpedwardlivingston-1@okhdfcbank';
+const COMMISSION_QR_PATH = '/qr.jpeg';
 
 export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -211,14 +200,34 @@ export default function App() {
   );
 
   const commissionAmount = captainProfile?.pendingCommission || 0;
-  const commissionUpiHref = buildCommissionUpiLink(commissionAmount, user.name);
+
+  const handleMarkPaymentSubmitted = async () => {
+    if (submittingCommission) return;
+    setSubmittingCommission(true);
+    try {
+      const refId = `QR_${COMMISSION_UPI_ID}_${Date.now()}`;
+      await Promise.all([
+        patchNode(`${RTDB_PATHS.rides}/captains/${user.uid}`, {
+          commissionStatus: 'pending_admin_approval',
+          commissionPaymentRef: refId,
+          lastUpdated: Date.now(),
+        }),
+        patchNode(`${RTDB_PATHS.users}/${user.uid}`, {
+          commissionStatus: 'pending_admin_approval',
+          commissionPaymentRef: refId,
+        }),
+      ]);
+    } finally {
+      setSubmittingCommission(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-slate-50 pb-24 md:pb-10">
       {/* Full-Screen 10% Commission Lock Screen for Drivers */}
       {isDriverCommissionLocked && captainProfile && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/95 p-4 text-white backdrop-blur-md">
-          <div className="w-full max-w-md rounded-3xl border border-amber-400/40 bg-slate-900 p-6 shadow-2xl space-y-5">
+          <div className="w-full max-w-md rounded-3xl border border-amber-400/40 bg-slate-900 p-6 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto">
             <div>
               <p className="text-xs font-bold uppercase tracking-wider text-amber-400">
                 10% Commission Lock · Admin Approval Required
@@ -227,7 +236,7 @@ export default function App() {
                 Pay Commission to Unlock Rides
               </h2>
               <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-                10% platform commission is due from your completed ride. Click below to open your UPI app with the exact amount, then wait for Admin approval from Admin CRM.
+                Scan the QR code below with any UPI app and enter the exact commission amount, then confirm payment for Admin CRM approval.
               </p>
             </div>
 
@@ -241,46 +250,35 @@ export default function App() {
               </span>
             </div>
 
+            <div className="flex flex-col items-center rounded-2xl border border-slate-800 bg-white p-4 text-slate-900 space-y-2.5">
+              <img
+                src={COMMISSION_QR_PATH}
+                alt="Commission Payment QR Code"
+                className="h-52 w-52 rounded-xl object-contain"
+              />
+              <p className="text-center font-mono text-xs font-semibold text-slate-700 break-all">
+                UPI ID: {COMMISSION_UPI_ID}
+              </p>
+              <p className="text-center text-[11px] text-slate-500">
+                Pay <strong>{APP_CONFIG.currencySymbol}{commissionAmount}</strong> via GPay / PhonePe / Paytm / BHIM
+              </p>
+            </div>
+
             {captainProfile.commissionStatus === 'pending_admin_approval' ? (
-              <div className="space-y-3">
-                <div className="rounded-2xl border border-blue-500/40 bg-blue-950/60 px-4 py-3 text-xs font-medium text-blue-200">
-                  Payment submitted ({captainProfile.commissionPaymentRef || 'UPI'}). Waiting for Admin CRM approval to unlock new rides.
-                </div>
-                <a
-                  href={commissionUpiHref}
-                  className="flex h-11 w-full items-center justify-center rounded-xl border border-amber-400/50 bg-slate-800 px-5 text-xs font-bold text-amber-300 hover:bg-slate-700"
-                >
-                  Reopen UPI App ({APP_CONFIG.currencySymbol}
-                  {commissionAmount})
-                </a>
+              <div className="rounded-2xl border border-blue-500/40 bg-blue-950/60 px-4 py-3 text-xs font-medium text-blue-200">
+                Payment submitted ({captainProfile.commissionPaymentRef || 'QR'}). Waiting for Admin CRM approval to unlock new rides.
               </div>
             ) : (
-              <a
-                href={commissionUpiHref}
-                onClick={() => {
-                  if (submittingCommission) return;
-                  setSubmittingCommission(true);
-                  const refId = `UPI_${COMMISSION_UPI_ID}_${Date.now()}`;
-                  void Promise.all([
-                    patchNode(`${RTDB_PATHS.rides}/captains/${user.uid}`, {
-                      commissionStatus: 'pending_admin_approval',
-                      commissionPaymentRef: refId,
-                      lastUpdated: Date.now(),
-                    }),
-                    patchNode(`${RTDB_PATHS.users}/${user.uid}`, {
-                      commissionStatus: 'pending_admin_approval',
-                      commissionPaymentRef: refId,
-                    }),
-                  ]).finally(() => {
-                    setSubmittingCommission(false);
-                  });
-                }}
-                className="flex h-12 w-full items-center justify-center rounded-xl bg-amber-500 px-5 text-sm font-bold text-slate-950 hover:bg-amber-400 cursor-pointer"
+              <button
+                type="button"
+                disabled={submittingCommission}
+                onClick={handleMarkPaymentSubmitted}
+                className="flex h-12 w-full items-center justify-center rounded-xl bg-amber-500 px-5 text-sm font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-60 cursor-pointer"
               >
                 {submittingCommission
-                  ? 'Opening UPI App...'
-                  : `Pay 10% Commission (${APP_CONFIG.currencySymbol}${commissionAmount})`}
-              </a>
+                  ? 'Submitting...'
+                  : `I Have Paid ${APP_CONFIG.currencySymbol}${commissionAmount}`}
+              </button>
             )}
           </div>
         </div>
@@ -500,3 +498,4 @@ export default function App() {
     </div>
   );
 }
+
