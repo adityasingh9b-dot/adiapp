@@ -1,16 +1,30 @@
-import React from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import type {LucideIcon} from 'lucide-react';
 import {
   Ambulance,
   ArrowUpRight,
   Car,
+  Check,
   ChevronRight,
+  Copy,
+  ImagePlus,
+  Phone,
+  Plus,
+  Search,
   ShieldCheck,
   Shirt,
   ShoppingBag,
+  Trash2,
   Users,
+  X,
 } from 'lucide-react';
-import {APP_CONFIG} from '../config/appConfig';
+import {APP_CONFIG, RTDB_PATHS} from '../config/appConfig';
+import {
+  pushNode,
+  recordMapToArray,
+  removeNode,
+  subscribeNode,
+} from '../services/rtdbService';
 import type {
   AppView,
   CaptainProfile,
@@ -18,7 +32,26 @@ import type {
   RideRequest,
   UserProfile,
 } from '../types';
-import {RgbPanel, cardSoft, eyebrow} from './RgbUi';
+import {RgbPanel, cardSoft, eyebrow, fieldCls, insetCard, labelCls} from './RgbUi';
+
+const CLOUDINARY_CLOUD_NAME = 'do7jfmqqf';
+const CLOUDINARY_UPLOAD_PRESET = 'adiapp';
+const LOST_AND_FOUND_PATH =
+  (RTDB_PATHS as Record<string, string>).lostAndFound || 'lostAndFound';
+
+type LostOrFoundType = 'lost' | 'found';
+
+interface LostFoundItem {
+  id: string;
+  type: LostOrFoundType;
+  title: string;
+  description: string;
+  imageUrl: string;
+  contactPhone: string;
+  postedByUid: string;
+  postedByName: string;
+  createdAt: number;
+}
 
 interface HomeDashboardProps {
   user: UserProfile;
@@ -38,6 +71,32 @@ interface ServiceTileProps {
   title: string;
   body: string;
   danger?: boolean;
+}
+
+async function uploadToCloudinary(file: File): Promise<string> {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
+  formData.append('folder', 'lost-and-found');
+
+  const res = await fetch(
+    `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`,
+    {
+      method: 'POST',
+      body: formData,
+    }
+  );
+
+  if (!res.ok) {
+    throw new Error('Photo upload nahi ho paayi. Dobara try karo.');
+  }
+
+  const data = (await res.json()) as {secure_url?: string; url?: string};
+  const finalUrl = data.secure_url || data.url;
+  if (!finalUrl) {
+    throw new Error('Cloudinary se image URL nahi mila.');
+  }
+  return finalUrl;
 }
 
 const ServiceTile: React.FC<ServiceTileProps> = ({
@@ -92,6 +151,182 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const activeOrdersCount = myLaundryOrders.filter(
     (o) => o.status !== 'Completed'
   ).length;
+
+  // Lost & Found state
+  const [lostFoundItems, setLostFoundItems] = useState<LostFoundItem[]>([]);
+  const [filterType, setFilterType] = useState<'all' | LostOrFoundType>('all');
+  const [selectedItem, setSelectedItem] = useState<LostFoundItem | null>(null);
+  const [copiedPhone, setCopiedPhone] = useState(false);
+
+  // Create post modal state
+  const [showPostModal, setShowPostModal] = useState(false);
+  const [postType, setPostType] = useState<LostOrFoundType>('lost');
+  const [itemTitle, setItemTitle] = useState('');
+  const [itemDescription, setItemDescription] = useState('');
+  const [contactPhone, setContactPhone] = useState(user.phone || '');
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string>('');
+  const [submittingPost, setSubmittingPost] = useState(false);
+  const [postError, setPostError] = useState<string | null>(null);
+
+  // Auto-slide + left swipe strip state
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const pointerDownXRef = useRef<number | null>(null);
+  const pointerDownScrollLeftRef = useRef<number>(0);
+  const movedDuringDragRef = useRef<boolean>(false);
+  const pausedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    const unsub = subscribeNode<Record<string, LostFoundItem>>(
+      LOST_AND_FOUND_PATH,
+      (data) => {
+        const list = recordMapToArray(data).sort(
+          (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
+        );
+        setLostFoundItems(list);
+      }
+    );
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!imageFile) {
+      setImagePreview('');
+      return;
+    }
+    const url = URL.createObjectURL(imageFile);
+    setImagePreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [imageFile]);
+
+  const filteredItems = useMemo(() => {
+    if (filterType === 'all') return lostFoundItems;
+    return lostFoundItems.filter((item) => item.type === filterType);
+  }, [lostFoundItems, filterType]);
+
+  // Continuous auto-slide left with wrap-around
+  useEffect(() => {
+    if (filteredItems.length <= 1 || showPostModal || selectedItem) return;
+
+    const timer = window.setInterval(() => {
+      const el = stripRef.current;
+      if (!el || pausedRef.current) return;
+
+      const maxScroll = el.scrollWidth - el.clientWidth;
+      if (maxScroll <= 4) return;
+
+      if (el.scrollLeft + 260 >= maxScroll) {
+        el.scrollTo({left: 0, behavior: 'smooth'});
+      } else {
+        el.scrollBy({left: 260, behavior: 'smooth'});
+      }
+    }, 2800);
+
+    return () => window.clearInterval(timer);
+  }, [filteredItems.length, showPostModal, selectedItem]);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = stripRef.current;
+    if (!el) return;
+    pausedRef.current = true;
+    pointerDownXRef.current = e.clientX;
+    pointerDownScrollLeftRef.current = el.scrollLeft;
+    movedDuringDragRef.current = false;
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = stripRef.current;
+    if (!el || pointerDownXRef.current === null) return;
+    const dx = e.clientX - pointerDownXRef.current;
+    if (Math.abs(dx) > 6) {
+      movedDuringDragRef.current = true;
+    }
+    el.scrollLeft = pointerDownScrollLeftRef.current - dx * 1.15;
+  };
+
+  const handlePointerUp = () => {
+    pointerDownXRef.current = null;
+    window.setTimeout(() => {
+      pausedRef.current = false;
+    }, 1200);
+  };
+
+  const handleOpenPostModal = () => {
+    setPostError(null);
+    setPostType('lost');
+    setItemTitle('');
+    setItemDescription('');
+    setContactPhone(user.phone || '');
+    setImageFile(null);
+    setShowPostModal(true);
+  };
+
+  const handleCreatePost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPostError(null);
+
+    const cleanTitle = itemTitle.trim();
+    const cleanDesc = itemDescription.trim();
+    const cleanPhone = contactPhone.trim();
+
+    if (!imageFile) {
+      setPostError('Item ki photo select karo.');
+      return;
+    }
+    if (!cleanTitle) {
+      setPostError('Item ka naam likho.');
+      return;
+    }
+    if (!cleanDesc) {
+      setPostError('Item ki brief description likho.');
+      return;
+    }
+    if (!cleanPhone) {
+      setPostError('Contact number likho taaki log contact kar sakein.');
+      return;
+    }
+
+    setSubmittingPost(true);
+    try {
+      const imageUrl = await uploadToCloudinary(imageFile);
+      const payload: Omit<LostFoundItem, 'id'> = {
+        type: postType,
+        title: cleanTitle,
+        description: cleanDesc,
+        imageUrl,
+        contactPhone: cleanPhone,
+        postedByUid: user.uid,
+        postedByName: user.name,
+        createdAt: Date.now(),
+      };
+
+      await pushNode(LOST_AND_FOUND_PATH, payload);
+      setShowPostModal(false);
+    } catch (err) {
+      setPostError(
+        err instanceof Error ? err.message : 'Post publish nahi ho paayi.'
+      );
+    } finally {
+      setSubmittingPost(false);
+    }
+  };
+
+  const handleDeletePost = async (item: LostFoundItem) => {
+    await removeNode(`${LOST_AND_FOUND_PATH}/${item.id}`);
+    if (selectedItem?.id === item.id) {
+      setSelectedItem(null);
+    }
+  };
+
+  const handleCopyPhone = async (phone: string) => {
+    try {
+      await navigator.clipboard.writeText(phone);
+      setCopiedPhone(true);
+      window.setTimeout(() => setCopiedPhone(false), 1800);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -207,6 +442,139 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </div>
       </RgbPanel>
 
+      {/* Lost & Found Auto-Sliding Left-Swipe Banner */}
+      <section aria-label="Lost and Found Trending">
+        <RgbPanel surfaceClassName="p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-400/30 bg-amber-500/10 text-amber-300">
+                <Search className="h-4 w-4" />
+              </span>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="font-display text-base font-bold text-white sm:text-lg">
+                    Lost &amp; Found Trending
+                  </h2>
+                  <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                    Live Feed
+                  </span>
+                </div>
+                <p className="text-xs text-zinc-400">
+                  Auto-sliding · Left swipe karke items dekhein ya tap karke contact karein
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="flex items-center rounded-xl border border-white/10 bg-black/50 p-0.5 text-xs">
+                {(['all', 'lost', 'found'] as const).map((tab) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setFilterType(tab)}
+                    className={`cursor-pointer rounded-lg px-2.5 py-1 font-semibold capitalize transition ${
+                      filterType === tab
+                        ? 'bg-white/15 text-white'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {tab}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleOpenPostModal}
+                className="rgb-shell-btn inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Post Item</span>
+              </button>
+            </div>
+          </div>
+
+          {filteredItems.length === 0 ? (
+            <div className={`mt-4 flex flex-col items-center justify-center p-6 text-center ${insetCard}`}>
+              <p className="text-sm font-semibold text-zinc-200">
+                Abhi koi {filterType === 'all' ? '' : `${filterType} `}post nahi hai
+              </p>
+              <p className="mt-1 text-xs text-zinc-400">
+                Koi cheez kho gayi ya mili ho toh &ldquo;Post Item&rdquo; par tap karke photo aur number share karo.
+              </p>
+            </div>
+          ) : (
+            <div
+              ref={stripRef}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              onMouseEnter={() => {
+                pausedRef.current = true;
+              }}
+              onMouseLeave={() => {
+                pausedRef.current = false;
+              }}
+              className="mt-4 flex touch-pan-x snap-x snap-mandatory gap-3.5 overflow-x-auto pb-2 select-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {filteredItems.map((item) => (
+                <div
+                  key={item.id}
+                  onClick={() => {
+                    if (!movedDuringDragRef.current) {
+                      setSelectedItem(item);
+                    }
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedItem(item);
+                    }
+                  }}
+                  className={`w-64 shrink-0 snap-start cursor-pointer overflow-hidden transition hover:border-sky-400/40 ${insetCard}`}
+                >
+                  <div className="relative h-36 w-full overflow-hidden bg-black/60">
+                    <img
+                      src={item.imageUrl}
+                      alt={item.title}
+                      draggable={false}
+                      className="h-full w-full object-cover"
+                    />
+                    <span
+                      className={`absolute left-2.5 top-2.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider backdrop-blur-md ${
+                        item.type === 'lost'
+                          ? 'border border-rose-400/40 bg-rose-500/80 text-white'
+                          : 'border border-emerald-400/40 bg-emerald-500/80 text-white'
+                      }`}
+                    >
+                      {item.type}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5 p-3.5">
+                    <h3 className="truncate font-display text-sm font-bold text-white">
+                      {item.title}
+                    </h3>
+                    <p className="line-clamp-2 text-xs leading-relaxed text-zinc-400">
+                      {item.description}
+                    </p>
+                    <div className="flex items-center justify-between border-t border-white/10 pt-2 text-[11px]">
+                      <span className="font-mono font-semibold text-sky-300">
+                        {item.contactPhone}
+                      </span>
+                      <span className="font-semibold text-zinc-300">Contact →</span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </RgbPanel>
+      </section>
+
       {/* Core service tiles */}
       <section aria-label="Campus Services">
         <div className="mb-3 flex items-baseline justify-between">
@@ -265,10 +633,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             <div>
               <p className="text-xs font-medium text-sky-300">Admin CRM · Active Session</p>
               <h2 className="mt-0.5 font-display text-xl font-bold text-white">
-                Campus Operations & Management Console
+                Campus Operations &amp; Management Console
               </h2>
               <p className="mt-1 text-sm text-zinc-400">
-                Manage laundry prices & categories, fulfill orders, settle captain 5% commissions, and monitor{' '}
+                Manage laundry prices &amp; categories, fulfill orders, settle captain 5% commissions, and monitor{' '}
                 <span className="font-semibold tabular-nums text-white">{openSosCount}</span> open SOS alerts.
               </p>
             </div>
@@ -282,6 +650,240 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             <ChevronRight className="h-4 w-4" />
           </button>
         </RgbPanel>
+      )}
+
+      {/* Create Lost & Found Post Modal */}
+      {showPostModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+        >
+          <RgbPanel
+            tag="form"
+            onSubmit={handleCreatePost}
+            className="w-full max-w-md"
+            surfaceClassName="max-h-[90vh] space-y-4 overflow-y-auto p-5 sm:p-6"
+          >
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div>
+                <p className={eyebrow}>Lost &amp; Found</p>
+                <h3 className="mt-0.5 font-display text-lg font-bold text-white">
+                  Post Lost or Found Item
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPostModal(false)}
+                className="cursor-pointer rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {postError && (
+              <div className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-rose-200">
+                {postError}
+              </div>
+            )}
+
+            <div>
+              <label className={labelCls}>Status</label>
+              <div className="mt-1.5 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPostType('lost')}
+                  className={`h-10 cursor-pointer rounded-xl border text-xs font-bold uppercase tracking-wider transition ${
+                    postType === 'lost'
+                      ? 'border-rose-400/60 bg-rose-500/20 text-rose-200'
+                      : 'border-white/10 bg-black/40 text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  Lost
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPostType('found')}
+                  className={`h-10 cursor-pointer rounded-xl border text-xs font-bold uppercase tracking-wider transition ${
+                    postType === 'found'
+                      ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                      : 'border-white/10 bg-black/40 text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  Found
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className={labelCls}>Photo</label>
+              <label
+                className={`mt-1.5 flex cursor-pointer flex-col items-center justify-center overflow-hidden rounded-xl border border-dashed border-white/20 bg-black/40 p-3 text-center transition hover:border-sky-400/50`}
+              >
+                {imagePreview ? (
+                  <img
+                    src={imagePreview}
+                    alt="Preview"
+                    className="h-36 w-full rounded-lg object-cover"
+                  />
+                ) : (
+                  <div className="flex flex-col items-center gap-1.5 py-4 text-zinc-400">
+                    <ImagePlus className="h-6 w-6 text-sky-300" />
+                    <span className="text-xs font-semibold text-zinc-200">
+                      Tap to upload item photo
+                    </span>
+                    <span className="text-[11px] text-zinc-500">JPG, PNG, WEBP</span>
+                  </div>
+                )}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => setImageFile(e.target.files?.[0] || null)}
+                />
+              </label>
+            </div>
+
+            <div>
+              <label className={labelCls}>Item Name</label>
+              <input
+                type="text"
+                required
+                value={itemTitle}
+                onChange={(e) => setItemTitle(e.target.value)}
+                placeholder="e.g. Black AirPods / ID Card / Water Bottle"
+                className={`mt-1.5 ${fieldCls}`}
+              />
+            </div>
+
+            <div>
+              <label className={labelCls}>Description</label>
+              <textarea
+                rows={2}
+                required
+                value={itemDescription}
+                onChange={(e) => setItemDescription(e.target.value)}
+                placeholder="Kahan mila ya khoya, color/mark etc."
+                className={`mt-1.5 ${fieldCls}`}
+              />
+            </div>
+
+            <div>
+              <label className={labelCls}>Contact Number</label>
+              <input
+                type="tel"
+                required
+                value={contactPhone}
+                onChange={(e) => setContactPhone(e.target.value)}
+                placeholder="Apna phone number likhein"
+                className={`mt-1.5 font-mono ${fieldCls}`}
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={submittingPost}
+              className="rgb-shell-btn flex h-11 w-full cursor-pointer items-center justify-center rounded-xl text-sm font-bold disabled:opacity-50"
+            >
+              {submittingPost ? 'Uploading & Posting...' : 'Publish Post'}
+            </button>
+          </RgbPanel>
+        </div>
+      )}
+
+      {/* Item Detail & Contact Modal */}
+      {selectedItem && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+        >
+          <RgbPanel className="w-full max-w-md" surfaceClassName="space-y-4 p-5 sm:p-6">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span
+                  className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                    selectedItem.type === 'lost'
+                      ? 'border border-rose-400/40 bg-rose-500/20 text-rose-200'
+                      : 'border border-emerald-400/40 bg-emerald-500/20 text-emerald-200'
+                  }`}
+                >
+                  {selectedItem.type}
+                </span>
+                <h3 className="mt-1.5 font-display text-lg font-bold text-white">
+                  {selectedItem.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedItem(null)}
+                className="cursor-pointer rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <img
+              src={selectedItem.imageUrl}
+              alt={selectedItem.title}
+              className="h-52 w-full rounded-2xl border border-white/10 object-cover"
+            />
+
+            <p className="text-sm leading-relaxed text-zinc-300">
+              {selectedItem.description}
+            </p>
+
+            <div className={`flex items-center justify-between px-4 py-3 ${insetCard}`}>
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                  Contact ({selectedItem.postedByName})
+                </p>
+                <p className="font-mono text-sm font-bold text-white">
+                  {selectedItem.contactPhone}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleCopyPhone(selectedItem.contactPhone)}
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 text-xs font-semibold text-zinc-200 hover:bg-white/10"
+              >
+                {copiedPhone ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <a
+                href={`tel:${selectedItem.contactPhone}`}
+                className="rgb-shell-btn flex h-11 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-bold"
+              >
+                <Phone className="h-4 w-4" />
+                <span>Call {selectedItem.contactPhone}</span>
+              </a>
+
+              {(selectedItem.postedByUid === user.uid || user.role === 'admin') && (
+                <button
+                  type="button"
+                  onClick={() => handleDeletePost(selectedItem)}
+                  className="inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-rose-400/30 bg-rose-500/10 px-4 text-xs font-bold text-rose-200 hover:bg-rose-500/20"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  <span>Remove</span>
+                </button>
+              )}
+            </div>
+          </RgbPanel>
+        </div>
       )}
     </div>
   );
