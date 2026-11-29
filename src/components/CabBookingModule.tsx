@@ -160,6 +160,11 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   const isCaptainRole = user.role === 'captain';
   const [moduleTab, setModuleTab] = useState<'book' | 'coriders'>('book');
 
+  const availableVehicles = useMemo(
+    () => VEHICLE_TYPES.filter((v) => v.id !== ('erickshaw' as string)),
+    []
+  );
+
   const scheduleBounds = useMemo(() => getScheduleBounds(), []);
 
   // Live RTDB state
@@ -170,7 +175,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   const [pickupText, setPickupText] = useState<string>('');
   const [dropText, setDropText] = useState<string>('');
   const [vehicleType, setVehicleType] = useState<VehicleTypeId>(
-    VEHICLE_TYPES[0]?.id || 'auto'
+    availableVehicles[0]?.id || 'car'
   );
   const [departureInput, setDepartureInput] = useState<string>(
     () => getScheduleBounds().minInput
@@ -254,8 +259,8 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   );
 
   const selectedVehicleConfig = useMemo(
-    () => VEHICLE_TYPES.find((v) => v.id === vehicleType) || VEHICLE_TYPES[0],
-    [vehicleType]
+    () => availableVehicles.find((v) => v.id === vehicleType) || availableVehicles[0],
+    [availableVehicles, vehicleType]
   );
 
   // Active rider ride
@@ -864,14 +869,11 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
           >
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-wider text-[#c6ff00]">
-                 Ride Request
+                Ride Request
               </p>
               <h2 className="mt-1 font-display text-xl font-bold text-white">
                 Pickup, Drop & Vehicle Type
               </h2>
-              <p className="mt-1 text-xs text-zinc-400">
-              
-              </p>
             </div>
 
             <div>
@@ -900,8 +902,8 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
 
             <div>
               <label className={labelCls}>Vehicle Type</label>
-              <div className="mt-1.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                {VEHICLE_TYPES.map((v) => {
+              <div className="mt-1.5 grid grid-cols-3 gap-2.5">
+                {availableVehicles.map((v) => {
                   const active = vehicleType === v.id;
                   return (
                     <button
@@ -925,7 +927,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
             </div>
 
             <div>
-              <label className={labelCls}> Scheduled Date & Time</label>
+              <label className={labelCls}>Scheduled Date & Time</label>
               <input
                 type="datetime-local"
                 min={scheduleBounds.minInput}
@@ -937,7 +939,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
             </div>
 
             <label className="flex cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-[#1f2023] px-4 py-3 text-xs font-medium text-zinc-300">
-              <span> Do you want your friends to see and share ride with you? </span>
+              <span>Do you want your friends to see and share ride with you?</span>
               <input
                 type="checkbox"
                 checked={allowSharing}
