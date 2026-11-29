@@ -64,6 +64,78 @@ function writeCachedCaptainLock(uid: string, locked: boolean): void {
   }
 }
 
+const RogAppRgbStyles: React.FC = () => (
+  <style>{`
+    @keyframes rogAppBarFlow {
+      0% { background-position: 0% 50%; }
+      50% { background-position: 100% 50%; }
+      100% { background-position: 0% 50%; }
+    }
+    @keyframes rogAppBlobA {
+      0%, 100% { transform: translate3d(0, 0, 0) scale(1); filter: hue-rotate(0deg); }
+      33% { transform: translate3d(34px, 24px, 0) scale(1.1); filter: hue-rotate(55deg); }
+      66% { transform: translate3d(-22px, 36px, 0) scale(0.95); filter: hue-rotate(-40deg); }
+    }
+    @keyframes rogAppBlobB {
+      0%, 100% { transform: translate3d(0, 0, 0) scale(1); filter: hue-rotate(0deg); }
+      33% { transform: translate3d(-32px, -24px, 0) scale(1.08); filter: hue-rotate(-55deg); }
+      66% { transform: translate3d(24px, -16px, 0) scale(0.96); filter: hue-rotate(45deg); }
+    }
+    .rog-app-rgb-bar {
+      background: linear-gradient(90deg, #4285F4, #34A853, #FBBC05, #EA4335, #4285F4, #34A853);
+      background-size: 300% 100%;
+      animation: rogAppBarFlow 6s ease-in-out infinite;
+    }
+    .rog-app-blob-a { animation: rogAppBlobA 11s ease-in-out infinite; }
+    .rog-app-blob-b { animation: rogAppBlobB 13s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) {
+      .rog-app-rgb-bar, .rog-app-blob-a, .rog-app-blob-b { animation: none; }
+    }
+  `}</style>
+);
+
+const QuadAccentBar: React.FC = () => (
+  <div className="rog-app-rgb-bar h-[3px] w-full" aria-hidden="true" />
+);
+
+const QuadGlowBackdrop: React.FC<{dark?: boolean}> = ({dark = false}) => (
+  <div
+    aria-hidden="true"
+    className={`pointer-events-none fixed inset-0 overflow-hidden ${
+      dark ? 'z-0 opacity-45' : 'z-0 opacity-60'
+    }`}
+  >
+    <div
+      className="rog-app-blob-a absolute -top-28 -left-24 h-80 w-80 rounded-full blur-3xl"
+      style={{
+        background:
+          'radial-gradient(circle, rgba(66,133,244,0.34) 0%, rgba(52,168,83,0.12) 65%, transparent 100%)',
+      }}
+    />
+    <div
+      className="rog-app-blob-b absolute top-12 -right-24 h-80 w-80 rounded-full blur-3xl"
+      style={{
+        background:
+          'radial-gradient(circle, rgba(234,67,53,0.26) 0%, rgba(251,188,5,0.12) 65%, transparent 100%)',
+      }}
+    />
+    <div
+      className="rog-app-blob-b absolute bottom-16 left-1/4 h-80 w-80 rounded-full blur-3xl"
+      style={{
+        background:
+          'radial-gradient(circle, rgba(52,168,83,0.32) 0%, rgba(14,116,144,0.12) 65%, transparent 100%)',
+      }}
+    />
+    <div
+      className="rog-app-blob-a absolute -bottom-24 right-1/5 h-80 w-80 rounded-full blur-3xl"
+      style={{
+        background:
+          'radial-gradient(circle, rgba(251,188,5,0.28) 0%, rgba(66,133,244,0.12) 65%, transparent 100%)',
+      }}
+    />
+  </div>
+);
+
 export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
@@ -91,15 +163,8 @@ export default function App() {
           setUser(restored);
           if (restored.role === 'captain') {
             setCachedCaptainLock(readCachedCaptainLock(restored.uid));
-            setActiveView('cabs');
-            return;
           }
-          const savedView = localStorage.getItem(
-            SESSION_STORAGE_KEYS.activeView
-          ) as AppView | null;
-          if (savedView && (savedView !== 'admin' || restored.role === 'admin')) {
-            setActiveView(savedView === 'store' ? 'home' : savedView);
-          }
+          setActiveView('home');
         }
       })
       .finally(() => setCheckingSession(false));
@@ -204,12 +269,20 @@ export default function App() {
 
   if (checkingSession) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50">
-        <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-3 shadow-sm">
+      <div className="relative flex min-h-screen items-center justify-center bg-gradient-to-br from-[#eef6f2] via-[#f2f8fb] to-[#e9f3ee]">
+        <RogAppRgbStyles />
+        <QuadGlowBackdrop />
+        <div
+          className="relative z-10 flex items-center gap-3 rounded-2xl border border-emerald-900/15 bg-white/95 px-5 py-3 backdrop-blur-md"
+          style={{
+            boxShadow:
+              '0 10px 30px -10px rgba(15, 118, 110, 0.25), 0 0 24px rgba(66, 133, 244, 0.16)',
+          }}
+        >
           <img
             src="/icon.svg"
             alt={APP_CONFIG.appName}
-            className="h-7 w-7 rounded-lg"
+            className="h-7 w-7 rounded-lg ring-2 ring-emerald-500/30"
           />
           <span className="font-display text-sm font-bold text-slate-900">
             Loading {APP_CONFIG.appName}...
@@ -221,33 +294,32 @@ export default function App() {
 
   if (!user) {
     return (
-      <>
-        <AuthScreen
-          onAuthenticated={(loggedInUser) => {
-            setUser(loggedInUser);
-            if (loggedInUser.role === 'captain') {
-              setCachedCaptainLock(readCachedCaptainLock(loggedInUser.uid));
-              setActiveView('cabs');
-            } else if (loggedInUser.role === 'admin') {
-              setActiveView('admin');
-            } else {
+      <div className="relative min-h-screen bg-black">
+        <RogAppRgbStyles />
+        <div className="relative z-10">
+          <AuthScreen
+            onAuthenticated={(loggedInUser) => {
+              setUser(loggedInUser);
+              if (loggedInUser.role === 'captain') {
+                setCachedCaptainLock(readCachedCaptainLock(loggedInUser.uid));
+              }
               setActiveView('home');
-            }
-          }}
-          onOpenFirebaseModal={() => setShowFirebaseModal(true)}
-        />
+            }}
+            onOpenFirebaseModal={() => setShowFirebaseModal(true)}
+          />
+        </div>
         <FirebaseStatusModal
           open={showFirebaseModal}
           onClose={() => setShowFirebaseModal(false)}
         />
         <OfflineIndicator />
-      </>
+      </div>
     );
   }
 
   const isCaptainUser = user.role === 'captain';
   const isAdmin = user.role === 'admin' && !isCaptainUser;
-  const effectiveView: AppView = isCaptainUser ? 'cabs' : activeView;
+  const effectiveView: AppView = activeView;
 
   const isDriverCommissionLocked = Boolean(
     isCaptainUser &&
@@ -288,16 +360,30 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-24 md:pb-10">
+    <div className="relative min-h-screen bg-gradient-to-br from-[#eef6f2] via-[#f2f8fb] to-[#e7f2ed] pb-24 md:pb-10">
+      <RogAppRgbStyles />
+      <QuadGlowBackdrop />
+
       {/* Full-Screen 10% Commission Lock Screen for Drivers (Fail-Closed) */}
       {isDriverCommissionLocked && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/95 p-4 text-white backdrop-blur-md">
-          <div className="w-full max-w-md rounded-3xl border border-amber-400/40 bg-slate-900 p-6 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#071312]/95 p-4 text-white backdrop-blur-md">
+          <QuadGlowBackdrop dark />
+          <div
+            className="relative z-10 w-full max-w-md overflow-hidden rounded-3xl border border-emerald-400/25 bg-[#0c1d1c]/95 p-6 space-y-5 max-h-[92vh] overflow-y-auto"
+            style={{
+              boxShadow:
+                '0 0 40px rgba(52, 168, 83, 0.18), 0 0 60px rgba(66, 133, 244, 0.16), 0 25px 50px -12px rgba(0, 0, 0, 0.65)',
+            }}
+          >
+            <div className="-mx-6 -mt-6">
+              <QuadAccentBar />
+            </div>
+
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-amber-400">
+              <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">
                 10% Commission Lock · Admin Approval Required
               </p>
-              <h2 className="mt-1 font-display text-2xl font-bold">
+              <h2 className="mt-1 font-display text-2xl font-bold text-white">
                 Pay Commission to Unlock Rides
               </h2>
               <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
@@ -307,18 +393,24 @@ export default function App() {
               </p>
             </div>
 
-            <div className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3.5">
-              <span className="text-xs font-semibold text-slate-400">
+            <div className="flex items-center justify-between rounded-2xl border border-sky-400/20 bg-[#081414] px-4 py-3.5">
+              <span className="text-xs font-semibold text-sky-200/80">
                 10% Commission Due
               </span>
-              <span className="font-mono text-2xl font-bold text-amber-400 tabular-nums">
+              <span className="font-mono text-2xl font-bold text-emerald-300 tabular-nums">
                 {isVerifyingLockStatus
                   ? '...'
                   : `${APP_CONFIG.currencySymbol}${commissionAmount}`}
               </span>
             </div>
 
-            <div className="flex flex-col items-center rounded-2xl border border-slate-800 bg-white p-4 text-slate-900 space-y-2.5">
+            <div
+              className="flex flex-col items-center rounded-2xl border border-emerald-500/25 bg-white p-4 text-slate-900 space-y-2.5"
+              style={{
+                boxShadow:
+                  '0 0 28px rgba(52, 168, 83, 0.22), 0 0 28px rgba(66, 133, 244, 0.18)',
+              }}
+            >
               <img
                 src={COMMISSION_QR_PATH}
                 alt="Commission Payment QR Code"
@@ -339,7 +431,7 @@ export default function App() {
             </div>
 
             {captainProfile?.commissionStatus === 'pending_admin_approval' ? (
-              <div className="rounded-2xl border border-blue-500/40 bg-blue-950/60 px-4 py-3 text-xs font-medium text-blue-200">
+              <div className="rounded-2xl border border-sky-400/35 bg-sky-950/60 px-4 py-3 text-xs font-medium text-sky-200">
                 Payment submitted ({captainProfile.commissionPaymentRef || 'QR'}). Waiting for Admin CRM approval to unlock new rides.
               </div>
             ) : (
@@ -347,7 +439,11 @@ export default function App() {
                 type="button"
                 disabled={submittingCommission || isVerifyingLockStatus}
                 onClick={handleMarkPaymentSubmitted}
-                className="flex h-12 w-full items-center justify-center rounded-xl bg-amber-500 px-5 text-sm font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-60 cursor-pointer"
+                className="flex h-12 w-full items-center justify-center rounded-xl bg-gradient-to-r from-emerald-600 to-sky-600 px-5 text-sm font-bold text-white transition hover:from-emerald-500 hover:to-sky-500 disabled:opacity-60 cursor-pointer"
+                style={{
+                  boxShadow:
+                    '0 0 24px rgba(52, 168, 83, 0.35), 0 0 24px rgba(66, 133, 244, 0.25)',
+                }}
               >
                 {isVerifyingLockStatus
                   ? 'Checking Lock Status...'
@@ -360,20 +456,30 @@ export default function App() {
         </div>
       )}
 
-      {/* Sticky Top Bar (Single-Row, 3-Zone) */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur-md">
+      {/* Sticky Top Bar (Single-Row, 3-Zone, Earth Green + Blue + Moving RGB Glow) */}
+      <header
+        className="sticky top-0 z-30 border-b border-emerald-900/10 bg-white/88 backdrop-blur-md"
+        style={{
+          boxShadow:
+            '0 4px 24px -6px rgba(16, 185, 129, 0.16), 0 4px 24px -6px rgba(66, 133, 244, 0.16)',
+        }}
+      >
+        <QuadAccentBar />
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-6 px-4 sm:px-6">
           <button
             type="button"
-            onClick={() => setActiveView(isCaptainUser ? 'cabs' : 'home')}
+            onClick={() => setActiveView('home')}
             className="flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <img
               src="/icon.svg"
               alt={APP_CONFIG.appName}
-              className="h-8 w-8 rounded-lg shadow-sm"
+              className="h-8 w-8 rounded-lg ring-2 ring-emerald-500/25"
+              style={{
+                boxShadow: '0 0 14px rgba(52, 168, 83, 0.25)',
+              }}
             />
-            <span className="font-display text-lg font-bold tracking-tight text-slate-900">
+            <span className="font-display text-lg font-bold tracking-tight bg-gradient-to-r from-emerald-800 via-teal-700 to-sky-700 bg-clip-text text-transparent">
               {APP_CONFIG.appName}
             </span>
           </button>
@@ -383,8 +489,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveView('home')}
-                className={`whitespace-nowrap shrink-0 transition hover:text-slate-900 cursor-pointer ${
-                  activeView === 'home' ? 'font-bold text-blue-700' : ''
+                className={`whitespace-nowrap shrink-0 transition hover:text-emerald-800 cursor-pointer ${
+                  activeView === 'home' ? 'font-bold text-emerald-700' : ''
                 }`}
               >
                 Home
@@ -392,8 +498,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveView('store')}
-                className={`whitespace-nowrap shrink-0 transition hover:text-slate-900 cursor-pointer ${
-                  activeView === 'store' ? 'font-bold text-blue-700' : ''
+                className={`whitespace-nowrap shrink-0 transition hover:text-sky-800 cursor-pointer ${
+                  activeView === 'store' ? 'font-bold text-sky-700' : ''
                 }`}
               >
                 Store
@@ -401,8 +507,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveView('laundry')}
-                className={`whitespace-nowrap shrink-0 transition hover:text-slate-900 cursor-pointer ${
-                  activeView === 'laundry' ? 'font-bold text-blue-700' : ''
+                className={`whitespace-nowrap shrink-0 transition hover:text-emerald-800 cursor-pointer ${
+                  activeView === 'laundry' ? 'font-bold text-emerald-700' : ''
                 }`}
               >
                 Laundry
@@ -410,8 +516,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveView('cabs')}
-                className={`whitespace-nowrap shrink-0 transition hover:text-slate-900 cursor-pointer ${
-                  activeView === 'cabs' ? 'font-bold text-blue-700' : ''
+                className={`whitespace-nowrap shrink-0 transition hover:text-sky-800 cursor-pointer ${
+                  activeView === 'cabs' ? 'font-bold text-sky-700' : ''
                 }`}
               >
                 Cabs
@@ -429,8 +535,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setActiveView('admin')}
-                  className={`whitespace-nowrap shrink-0 transition hover:text-slate-900 cursor-pointer ${
-                    activeView === 'admin' ? 'font-bold text-blue-700' : ''
+                  className={`whitespace-nowrap shrink-0 transition hover:text-emerald-800 cursor-pointer ${
+                    activeView === 'admin' ? 'font-bold text-emerald-700' : ''
                   }`}
                 >
                   Admin CRM
@@ -444,7 +550,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleSignOut}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-emerald-900/15 bg-white/90 px-3 text-xs font-semibold text-slate-700 hover:border-emerald-500/40 hover:bg-emerald-50/60 whitespace-nowrap cursor-pointer"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Sign Out</span>
@@ -454,27 +560,32 @@ export default function App() {
       </header>
 
       {/* Main Content Container */}
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+      <main className="relative z-10 mx-auto max-w-6xl px-4 py-6 sm:px-6">
         {pushBanner && (
-          <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-950">
+          <div
+            className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-gradient-to-r from-emerald-50/95 via-sky-50/95 to-amber-50/70 px-4 py-3 text-xs text-slate-900 backdrop-blur-sm"
+            style={{
+              boxShadow: '0 0 24px rgba(52, 168, 83, 0.14)',
+            }}
+          >
             <div className="flex items-center gap-2.5">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-blue-700" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
               <div>
                 <p className="font-bold">{pushBanner.title}</p>
-                <p className="text-blue-800">{pushBanner.body}</p>
+                <p className="text-slate-700">{pushBanner.body}</p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setPushBanner(null)}
-              className="rounded-lg px-2 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 cursor-pointer"
+              className="rounded-lg px-2 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100/80 cursor-pointer"
             >
               Dismiss
             </button>
           </div>
         )}
 
-        {effectiveView === 'home' && !isCaptainUser && (
+        {effectiveView === 'home' && (
           <HomeDashboard
             user={user}
             onNavigate={setActiveView}
@@ -503,15 +614,19 @@ export default function App() {
       {!isCaptainUser && (
         <nav
           aria-label="Mobile Navigation"
-          className={`fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md md:hidden ${
+          className={`fixed bottom-0 left-0 right-0 z-30 border-t border-emerald-900/10 bg-white/92 backdrop-blur-md md:hidden ${
             isAdmin ? 'grid grid-cols-5' : 'grid grid-cols-4'
           } h-16 pb-safe`}
+          style={{
+            boxShadow:
+              '0 -6px 26px -6px rgba(52, 168, 83, 0.16), 0 -6px 26px -6px rgba(66, 133, 244, 0.14)',
+          }}
         >
           <button
             type="button"
             onClick={() => setActiveView('home')}
             className={`flex flex-col items-center justify-center gap-1 cursor-pointer ${
-              activeView === 'home' ? 'text-blue-700' : 'text-slate-500'
+              activeView === 'home' ? 'text-emerald-700' : 'text-slate-500'
             }`}
           >
             <Home className="h-5 w-5" />
@@ -522,7 +637,7 @@ export default function App() {
             type="button"
             onClick={() => setActiveView('laundry')}
             className={`flex flex-col items-center justify-center gap-1 cursor-pointer ${
-              activeView === 'laundry' ? 'text-blue-700' : 'text-slate-500'
+              activeView === 'laundry' ? 'text-emerald-700' : 'text-slate-500'
             }`}
           >
             <Shirt className="h-5 w-5" />
@@ -533,7 +648,7 @@ export default function App() {
             type="button"
             onClick={() => setActiveView('cabs')}
             className={`flex flex-col items-center justify-center gap-1 cursor-pointer ${
-              activeView === 'cabs' ? 'text-blue-700' : 'text-slate-500'
+              activeView === 'cabs' ? 'text-sky-700' : 'text-slate-500'
             }`}
           >
             <Car className="h-5 w-5" />
@@ -556,7 +671,7 @@ export default function App() {
               type="button"
               onClick={() => setActiveView('admin')}
               className={`flex flex-col items-center justify-center gap-1 cursor-pointer ${
-                activeView === 'admin' ? 'text-blue-700' : 'text-slate-500'
+                activeView === 'admin' ? 'text-emerald-700' : 'text-slate-500'
               }`}
             >
               <ShieldCheck className="h-5 w-5" />
