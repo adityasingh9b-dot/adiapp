@@ -202,6 +202,21 @@ async function notifyTelegramRideBooked(params: {
   }
 }
 
+async function notifyDriversNewRide(selectedVehicleType: VehicleTypeId): Promise<void> {
+  try {
+    const res = await fetch('/api/notify-drivers', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({vehicleType: selectedVehicleType}),
+    });
+    if (!res.ok) {
+      console.warn('Driver FCM alert failed:', await res.text());
+    }
+  } catch (err) {
+    console.error('Failed to send driver FCM alert:', err);
+  }
+}
+
 export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   const isCaptainRole = user.role === 'captain';
   const [moduleTab, setModuleTab] = useState<'book' | 'coriders'>('book');
@@ -397,12 +412,12 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     const cleanDrop = dropText.trim();
 
     if (!cleanPickup || !cleanDrop) {
-      setErrorMessage('Pickup aur drop dono locations type karo.');
+      setErrorMessage('Type both Pickup and Drop Locations');
       return;
     }
 
     if (cleanPickup.toLowerCase() === cleanDrop.toLowerCase()) {
-      setErrorMessage('Pickup aur drop location alag-alag hone chahiye.');
+      setErrorMessage('Pickup aur drop location should be different');
       return;
     }
 
@@ -469,6 +484,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
         riderEmail: user.email,
         otp,
       });
+      void notifyDriversNewRide(vehicleType);
 
       setPickupText('');
       setDropText('');
@@ -966,7 +982,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                 required
                 value={pickupText}
                 onChange={(e) => setPickupText(e.target.value)}
-                placeholder="Type your pickup location"
+                placeholder="Hostel Name, IIT Ropar format"
                 className={`mt-1.5 ${fieldCls}`}
               />
             </div>
@@ -1024,7 +1040,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
             <label
               className={`flex cursor-pointer items-center justify-between px-4 py-3 text-xs font-medium text-zinc-300 transition hover:border-white/20 ${insetCard}`}
             >
-              <span>Do you want your friends to see and share ride with you?</span>
+              <span> Allow friends to contact me for same ride to split fares </span>
               <input
                 type="checkbox"
                 checked={allowSharing}
@@ -1035,7 +1051,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
 
             <button type="submit" disabled={bookingBusy} className={PRIMARY_BTN_CLS}>
               <Navigation className="h-4 w-4" />
-              <span>{bookingBusy ? 'Request bhej rahe hain...' : 'Request Vehicle'}</span>
+              <span>{bookingBusy ? 'Request Sending...' : 'Request Vehicle'}</span>
             </button>
           </RgbPanel>
         )

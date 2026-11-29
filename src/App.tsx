@@ -21,7 +21,10 @@ import {PWAInstallButton} from './components/PWAInstallButton';
 import {StoreWebView} from './components/StoreWebView';
 import {APP_CONFIG, RTDB_PATHS, SESSION_STORAGE_KEYS} from './config/appConfig';
 import {logoutSession, restoreSession} from './services/authService';
-import {listenForegroundFcm} from './services/fcmService';
+import {
+  listenForegroundFcm,
+  registerAndSaveFcmToken,
+} from './services/fcmService';
 import {patchNode, recordMapToArray, subscribeNode} from './services/rtdbService';
 import type {
   AmbulanceRequest,
@@ -335,6 +338,8 @@ export default function App() {
       setCachedCaptainLock(false);
     }
 
+    void registerAndSaveFcmToken(user.uid, user.role);
+
     const unsubRides = subscribeNode<Record<string, RideRequest>>(
       RTDB_PATHS.rides,
       (data) => setRides(recordMapToArray(data))
@@ -355,14 +360,22 @@ export default function App() {
       (data) => setSosRequests(recordMapToArray(data))
     );
 
+    let active = true;
     let cleanupFcm: (() => void) | undefined;
     void listenForegroundFcm((title, body) => {
-      setPushBanner({title, body});
+      if (active) {
+        setPushBanner({title, body});
+      }
     }).then((unsub) => {
-      cleanupFcm = unsub;
+      if (active) {
+        cleanupFcm = unsub;
+      } else {
+        unsub();
+      }
     });
 
     return () => {
+      active = false;
       unsubRides();
       unsubOrders();
       unsubCap();
