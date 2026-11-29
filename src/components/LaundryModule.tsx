@@ -15,6 +15,7 @@ import type {
   LaundryServiceItem,
   UserProfile,
 } from '../types';
+import {RgbPanel, cardSoft, eyebrow, fieldCls, labelCls, segCls} from './RgbUi';
 
 interface LaundryModuleProps {
   user: UserProfile;
@@ -34,7 +35,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
   const [selectedCategory, setSelectedCategory] = useState<string>('');
   const [quantities, setQuantities] = useState<Record<string, number>>({});
 
-  // Checkout fields (Hostel Name & Note only)
+  // Checkout fields (hostel name & note only)
   const [hostel, setHostel] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
@@ -182,27 +183,24 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header & Mode Switcher */}
-      <div className="flex flex-col gap-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-6 [color-scheme:dark]">
+      {/* Header & mode switcher */}
+      <RgbPanel
+        glow={false}
+        surfaceClassName="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between"
+      >
         <div>
-          <p className="text-xs font-medium text-slate-500">
-            Campus Laundry & Dry Cleaning · Live Rates
-          </p>
-          <h1 className="mt-1 font-display text-2xl font-bold text-slate-900">
+          <p className={eyebrow}>Campus Laundry & Dry Cleaning · Live Rates</p>
+          <h1 className="mt-1 font-display text-2xl font-bold text-white">
             Dry Clean & Laundry
           </h1>
         </div>
 
-        <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 sm:w-72">
+        <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-black/60 p-1 sm:w-72">
           <button
             type="button"
             onClick={() => setActiveTab('catalog')}
-            className={`flex min-h-[42px] items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition cursor-pointer ${
-              activeTab === 'catalog'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+            className={segCls(activeTab === 'catalog')}
           >
             <ShoppingBag className="h-4 w-4" />
             <span>Services</span>
@@ -210,71 +208,65 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
           <button
             type="button"
             onClick={() => setActiveTab('orders')}
-            className={`flex min-h-[42px] items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition cursor-pointer ${
-              activeTab === 'orders'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+            className={segCls(activeTab === 'orders')}
           >
             <ClipboardList className="h-4 w-4" />
             <span>My Orders ({orders.length})</span>
           </button>
         </div>
-      </div>
+      </RgbPanel>
 
       {feedback && (
-        <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+        <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 text-xs font-semibold text-emerald-200">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
           <span>{feedback}</span>
         </div>
       )}
 
       {activeTab === 'catalog' ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Left: Category Tabs & Product Cards */}
+          {/* Left: category tabs & product cards */}
           <div className="space-y-5 lg:col-span-7">
             {loading ? (
-              <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+              <div className={`${cardSoft} p-8 text-center text-sm text-zinc-500`}>
                 Loading categories...
               </div>
             ) : categoryTabs.length === 0 ? (
-              <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+              <div className={`${cardSoft} p-8 text-center text-sm text-zinc-500`}>
                 No categories set yet. Add categories and products from Admin CRM.
               </div>
             ) : (
               <>
-                {/* Category Tabs */}
                 <div className="flex items-center gap-2 overflow-x-auto pb-1">
                   {categoryTabs.map((cat) => (
                     <button
                       key={cat}
                       type="button"
                       onClick={() => setSelectedCategory(cat)}
-                      className={`min-h-[42px] rounded-xl px-4 py-2 text-xs font-semibold transition whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={
                         selectedCategory === cat
-                          ? 'bg-slate-900 text-white shadow-sm'
-                          : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                      }`}
+                          ? 'rgb-shell-btn min-h-[42px] shrink-0 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-semibold'
+                          : 'min-h-[42px] shrink-0 cursor-pointer whitespace-nowrap rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2 text-xs font-semibold text-zinc-300 transition hover:bg-white/[0.07]'
+                      }
                     >
                       {cat}
                     </button>
                   ))}
                 </div>
 
-                {/* Selected Category Card Container */}
-                <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                    <h2 className="font-display text-base font-bold text-slate-900">
+                <RgbPanel glow={false} surfaceClassName="space-y-4 p-5">
+                  <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                    <h2 className="font-display text-base font-bold text-white">
                       {selectedCategory}
                     </h2>
-                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600 tabular-nums">
+                    <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-xs font-semibold text-zinc-300 tabular-nums">
                       {activeCategoryItems.length}{' '}
                       {activeCategoryItems.length === 1 ? 'item' : 'items'}
                     </span>
                   </div>
 
                   {activeCategoryItems.length === 0 ? (
-                    <div className="rounded-2xl bg-slate-50 p-6 text-center text-xs text-slate-500">
+                    <div className="rounded-2xl border border-white/10 bg-black/40 p-6 text-center text-xs text-zinc-500">
                       No products added under "{selectedCategory}" yet.
                     </div>
                   ) : (
@@ -284,16 +276,14 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                         return (
                           <div
                             key={item.id}
-                            className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 transition hover:border-blue-300 hover:bg-white"
+                            className="flex flex-col justify-between gap-3 rounded-2xl border border-white/10 bg-black/40 p-4 transition hover:border-sky-400/40 hover:bg-white/[0.04]"
                           >
                             <div>
-                              <p className="text-sm font-semibold text-slate-900">
-                                {item.name}
-                              </p>
-                              <p className="mt-1 font-mono text-sm font-bold text-slate-900 tabular-nums">
+                              <p className="text-sm font-semibold text-white">{item.name}</p>
+                              <p className="mt-1 font-mono text-sm font-bold text-sky-300 tabular-nums">
                                 {APP_CONFIG.currencySymbol}
                                 {item.price}
-                                <span className="ml-1 font-sans text-xs font-normal text-slate-500">
+                                <span className="ml-1 font-sans text-xs font-normal text-zinc-500">
                                   / {item.unitLabel}
                                 </span>
                               </p>
@@ -301,22 +291,22 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
 
                             <div className="flex items-center justify-end">
                               {qty > 0 ? (
-                                <div className="flex items-center rounded-xl border border-blue-200 bg-blue-50">
+                                <div className="flex items-center rounded-xl border border-sky-400/40 bg-sky-500/10">
                                   <button
                                     type="button"
                                     onClick={() => updateQty(item.id, -1)}
-                                    className="flex h-9 w-9 items-center justify-center text-blue-800 hover:bg-blue-100 rounded-l-xl cursor-pointer"
+                                    className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-l-xl text-sky-200 transition hover:bg-sky-500/20"
                                     aria-label={`Remove ${item.name}`}
                                   >
                                     <Minus className="h-3.5 w-3.5" />
                                   </button>
-                                  <span className="w-7 text-center font-mono text-xs font-bold text-blue-900 tabular-nums">
+                                  <span className="w-7 text-center font-mono text-xs font-bold text-white tabular-nums">
                                     {qty}
                                   </span>
                                   <button
                                     type="button"
                                     onClick={() => updateQty(item.id, 1)}
-                                    className="flex h-9 w-9 items-center justify-center text-blue-800 hover:bg-blue-100 rounded-r-xl cursor-pointer"
+                                    className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-r-xl text-sky-200 transition hover:bg-sky-500/20"
                                     aria-label={`Add ${item.name}`}
                                   >
                                     <Plus className="h-3.5 w-3.5" />
@@ -326,7 +316,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                                 <button
                                   type="button"
                                   onClick={() => updateQty(item.id, 1)}
-                                  className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:border-blue-600 hover:text-blue-700 cursor-pointer"
+                                  className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-zinc-200 transition hover:border-sky-400/50 hover:text-sky-200"
                                 >
                                   <Plus className="h-3.5 w-3.5" />
                                   <span>Add</span>
@@ -338,152 +328,142 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                       })}
                     </div>
                   )}
-                </section>
+                </RgbPanel>
               </>
             )}
           </div>
 
-          {/* Right: Pickup Bag & Booking Checkout */}
+          {/* Right: pickup bag & checkout */}
           <aside className="lg:col-span-5">
-            <form
-              onSubmit={handleBookLaundry}
-              className="sticky top-20 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-5"
-            >
-              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-                <div>
-                  <h2 className="font-display text-lg font-bold text-slate-900">
-                    Pickup Bag
-                  </h2>
-                  <p className="text-xs text-slate-500 tabular-nums">
-                    {totalCount} {totalCount === 1 ? 'item' : 'items'} selected
+            <div className="sticky top-20">
+              <RgbPanel
+                tag="form"
+                onSubmit={handleBookLaundry}
+                surfaceClassName="space-y-5 p-6"
+              >
+                <div className="flex items-center justify-between border-b border-white/10 pb-4">
+                  <div>
+                    <h2 className="font-display text-lg font-bold text-white">Pickup Bag</h2>
+                    <p className="text-xs text-zinc-500 tabular-nums">
+                      {totalCount} {totalCount === 1 ? 'item' : 'items'} selected
+                    </p>
+                  </div>
+                  <p className="font-mono text-xl font-bold text-white tabular-nums">
+                    {APP_CONFIG.currencySymbol}
+                    {cartTotal}
                   </p>
                 </div>
-                <p className="font-mono text-xl font-bold text-slate-900 tabular-nums">
-                  {APP_CONFIG.currencySymbol}
-                  {cartTotal}
-                </p>
-              </div>
 
-              {cartItems.length === 0 ? (
-                <div className="rounded-2xl bg-slate-50 p-5 text-center text-xs text-slate-500">
-                  Select a category tab and add products to schedule a pickup.
+                {cartItems.length === 0 ? (
+                  <div className="rounded-2xl border border-white/10 bg-black/40 p-5 text-center text-xs text-zinc-500">
+                    Select a category tab and add products to schedule a pickup.
+                  </div>
+                ) : (
+                  <ul className="space-y-2.5 text-sm">
+                    {cartItems.map((ci) => (
+                      <li
+                        key={ci.serviceId}
+                        className="flex items-center justify-between gap-3 text-zinc-300"
+                      >
+                        <span className="truncate">
+                          {ci.quantity}× {ci.name}
+                        </span>
+                        <span className="shrink-0 font-mono text-xs font-semibold text-white tabular-nums">
+                          {APP_CONFIG.currencySymbol}
+                          {ci.quantity * ci.unitPrice}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <div className="space-y-3 border-t border-white/10 pt-4">
+                  <div>
+                    <label className={labelCls}>Hostel Name</label>
+                    <input
+                      type="text"
+                      required
+                      value={hostel}
+                      onChange={(e) => setHostel(e.target.value)}
+                      placeholder="Type your hostel name..."
+                      className={`mt-1.5 ${fieldCls}`}
+                    />
+                  </div>
+
+                  <div>
+                    <label className={labelCls}>Note</label>
+                    <input
+                      type="text"
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder="Add a note for pickup..."
+                      className={`mt-1.5 ${fieldCls}`}
+                    />
+                  </div>
                 </div>
-              ) : (
-                <ul className="space-y-2.5 text-sm">
-                  {cartItems.map((ci) => (
-                    <li
-                      key={ci.serviceId}
-                      className="flex items-center justify-between gap-3 text-slate-700"
-                    >
-                      <span className="truncate">
-                        {ci.quantity}× {ci.name}
-                      </span>
-                      <span className="font-mono text-xs font-semibold text-slate-900 tabular-nums shrink-0">
-                        {APP_CONFIG.currencySymbol}
-                        {ci.quantity * ci.unitPrice}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
 
-              <div className="space-y-3 border-t border-slate-100 pt-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Hostel Name
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={hostel}
-                    onChange={(e) => setHostel(e.target.value)}
-                    placeholder="Type your hostel name..."
-                    className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Note
-                  </label>
-                  <input
-                    type="text"
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Add a note for pickup..."
-                    className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={cartItems.length === 0 || submitting}
-                className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-              >
-                <Sparkles className="h-4 w-4" />
-                <span>
-                  {submitting
-                    ? 'Booking Pickup...'
-                    : `Confirm Pickup · ${APP_CONFIG.currencySymbol}${cartTotal}`}
-                </span>
-              </button>
-            </form>
+                <button
+                  type="submit"
+                  disabled={cartItems.length === 0 || submitting}
+                  className="rgb-shell-btn flex h-12 w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold disabled:opacity-50"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  <span>
+                    {submitting
+                      ? 'Booking Pickup...'
+                      : `Confirm Pickup · ${APP_CONFIG.currencySymbol}${cartTotal}`}
+                  </span>
+                </button>
+              </RgbPanel>
+            </div>
           </aside>
         </div>
       ) : (
-        /* My Orders Tracking Tab */
+        /* My orders tracking */
         <div className="space-y-4">
           {orders.length === 0 ? (
-            <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center">
-              <p className="text-sm font-semibold text-slate-800">
-                No laundry orders yet
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
+            <div className={`${cardSoft} p-10 text-center`}>
+              <p className="text-sm font-semibold text-zinc-200">No laundry orders yet</p>
+              <p className="mt-1 text-xs text-zinc-500">
                 Switch to Services to schedule your first hostel laundry pickup.
               </p>
             </div>
           ) : (
             orders.map((order) => (
-              <div
-                key={order.id}
-                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-              >
+              <RgbPanel key={order.id} glow={false} surfaceClassName="p-5">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
-                    <p className="text-xs font-medium text-slate-500 tabular-nums">
+                    <p className="text-xs font-medium text-zinc-500 tabular-nums">
                       Order #{order.id.slice(-6).toUpperCase()} ·{' '}
                       {new Date(order.createdAt).toLocaleString()}
                     </p>
-                    <h3 className="mt-1 font-display text-base font-bold text-slate-900">
+                    <h3 className="mt-1 font-display text-base font-bold text-white">
                       {order.hostel}
                     </h3>
                     {order.notes && (
-                      <p className="mt-0.5 text-xs text-slate-600">
-                        Note: {order.notes}
-                      </p>
+                      <p className="mt-0.5 text-xs text-zinc-400">Note: {order.notes}</p>
                     )}
                   </div>
 
                   <div className="text-left sm:text-right">
-                    <p className="font-mono text-lg font-bold text-slate-900 tabular-nums">
+                    <p className="font-mono text-lg font-bold text-white tabular-nums">
                       {APP_CONFIG.currencySymbol}
                       {order.totalAmount}
                     </p>
-                    <p className="mt-0.5 text-xs font-semibold text-blue-700">
+                    <p className="mt-0.5 text-xs font-semibold text-sky-300">
                       Status: {order.status}
                     </p>
                   </div>
                 </div>
 
-                <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 pt-3 text-xs text-slate-600">
+                <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-white/10 pt-3 text-xs text-zinc-400">
                   {order.items.map((it) => (
                     <span key={it.serviceId}>
                       {it.quantity}× {it.name}
                     </span>
                   ))}
                 </div>
-              </div>
+              </RgbPanel>
             ))
           )}
         </div>

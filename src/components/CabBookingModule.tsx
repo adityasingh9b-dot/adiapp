@@ -41,6 +41,19 @@ import {
 } from '../utils/geoUtils';
 import {CoRidersTab} from './CoRidersTab';
 import {LeafletMap} from './LeafletMap';
+import {
+  RgbPanel,
+  alertErr,
+  alertOk,
+  eyebrow,
+  fieldCls,
+  ghostBtn,
+  insetCard,
+  labelCls,
+  segCls,
+  stepBtnLg,
+  stepBtnSm,
+} from './RgbUi';
 
 interface CabBookingModuleProps {
   user: UserProfile;
@@ -71,7 +84,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   const [rides, setRides] = useState<RideRequest[]>([]);
   const [captainProfile, setCaptainProfile] = useState<CaptainRtdbRecord | null>(null);
 
-  // Rider Booking Form + inDrive Fare Offer
+  // Rider booking form + inDrive fare offer
   const [pickupId, setPickupId] = useState<string>(CAMPUS_LOCATIONS[0].id);
   const [dropId, setDropId] = useState<string>(CAMPUS_LOCATIONS[6].id);
   const [customPickupCoords, setCustomPickupCoords] = useState<Coordinates | null>(null);
@@ -84,11 +97,11 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   const [allowSharing, setAllowSharing] = useState<boolean>(true);
   const [bookingBusy, setBookingBusy] = useState(false);
 
-  // Captain Counter-Offer / Bid State per rideId
+  // Captain counter-offer / bid state per rideId
   const [bidFareByRide, setBidFareByRide] = useState<Record<string, string>>({});
   const [bidEtaByRide, setBidEtaByRide] = useState<Record<string, string>>({});
 
-  // Captain OTP & Commission Clearing State
+  // Captain OTP & commission clearing state
   const [otpInput, setOtpInput] = useState('');
   const [upiReference, setUpiReference] = useState('');
   const [actionMessage, setActionMessage] = useState<string | null>(null);
@@ -192,7 +205,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     setOfferFareInput(String(next));
   };
 
-  // Active Rider Ride
+  // Active rider ride
   const activeRiderRide = useMemo(
     () =>
       !isCaptainRole
@@ -213,7 +226,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
       .sort((a, b) => a.offeredFare - b.offeredFare || a.createdAt - b.createdAt);
   }, [activeRiderRide]);
 
-  // Active Captain Ride
+  // Active captain ride
   const activeCaptainRide = useMemo(
     () =>
       isCaptainRole
@@ -226,7 +239,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     [rideRequestsOnly, user.uid, isCaptainRole]
   );
 
-  // Available searching rides filtered by Captain's registered vehicleType
+  // Searching rides filtered by captain's registered vehicleType
   const searchingRides = useMemo(
     () =>
       isCaptainRole
@@ -240,7 +253,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     [rideRequestsOnly, user.uid, isCaptainRole, captainVehicleType]
   );
 
-  // Live moving Captain marker simulation along route when ongoing
+  // Live captain marker simulation along route when ongoing
   useEffect(() => {
     if (!activeCaptainRide || activeCaptainRide.status !== 'ongoing') return;
 
@@ -450,9 +463,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
       const cap = await ensureCaptainRecord();
       const activeVehicle = cap.vehicleType || captainVehicleType;
       if (ride.vehicleType !== activeVehicle) {
-        setErrorMessage(
-          `You can only bid on ${activeVehicle.toUpperCase()} rides.`
-        );
+        setErrorMessage(`You can only bid on ${activeVehicle.toUpperCase()} rides.`);
         return;
       }
       if (!cap.canAcceptRides || cap.pendingCommission > 0) {
@@ -579,38 +590,35 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
         commissionAmount: commission,
       });
 
-      await transactNode<CaptainRtdbRecord>(
-        getCaptainPath(user.uid),
-        (current) => {
-          const base: CaptainRtdbRecord = current || {
-            captainId: user.uid,
-            name: user.name,
-            phone: user.phone,
-            email: user.email,
-            vehicleType: user.vehicleType || 'auto',
-            vehicleNumber: user.vehicleNumber || 'PB-12-RPR-108',
-            pendingCommission: 0,
-            canAcceptRides: true,
-            commissionStatus: 'clear',
-            totalCompletedRides: 0,
-            totalEarnings: 0,
-            currentRideId: null,
-            location: ride.dropCoords,
-            lastUpdated: Date.now(),
-          };
-          return {
-            ...base,
-            pendingCommission: (base.pendingCommission || 0) + commission,
-            canAcceptRides: false,
-            commissionStatus: 'locked_unpaid',
-            totalCompletedRides: (base.totalCompletedRides || 0) + 1,
-            totalEarnings: (base.totalEarnings || 0) + ride.fare,
-            currentRideId: null,
-            location: ride.dropCoords,
-            lastUpdated: Date.now(),
-          };
-        }
-      );
+      await transactNode<CaptainRtdbRecord>(getCaptainPath(user.uid), (current) => {
+        const base: CaptainRtdbRecord = current || {
+          captainId: user.uid,
+          name: user.name,
+          phone: user.phone,
+          email: user.email,
+          vehicleType: user.vehicleType || 'auto',
+          vehicleNumber: user.vehicleNumber || 'PB-12-RPR-108',
+          pendingCommission: 0,
+          canAcceptRides: true,
+          commissionStatus: 'clear',
+          totalCompletedRides: 0,
+          totalEarnings: 0,
+          currentRideId: null,
+          location: ride.dropCoords,
+          lastUpdated: Date.now(),
+        };
+        return {
+          ...base,
+          pendingCommission: (base.pendingCommission || 0) + commission,
+          canAcceptRides: false,
+          commissionStatus: 'locked_unpaid',
+          totalCompletedRides: (base.totalCompletedRides || 0) + 1,
+          totalEarnings: (base.totalEarnings || 0) + ride.fare,
+          currentRideId: null,
+          location: ride.dropCoords,
+          lastUpdated: Date.now(),
+        };
+      });
 
       await patchNode(`${RTDB_PATHS.users}/${user.uid}`, {
         pendingCommission: (captainProfile?.pendingCommission || 0) + commission,
@@ -649,9 +657,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
         'Commission payment submitted! Waiting for Admin CRM approval to unlock rides.'
       );
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Commission submission failed.'
-      );
+      setErrorMessage(err instanceof Error ? err.message : 'Commission submission failed.');
     } finally {
       setCaptainBusy(false);
     }
@@ -670,16 +676,19 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   );
 
   return (
-    <div className="space-y-6">
-      {/* Module Top Header */}
-      <div className="flex flex-col gap-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-6 [color-scheme:dark]">
+      {/* Module header */}
+      <RgbPanel
+        glow={false}
+        surfaceClassName="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between"
+      >
         <div>
-          <p className="text-xs font-medium text-slate-500">
+          <p className={eyebrow}>
             {isCaptainRole
               ? `${captainVehicleType.toUpperCase()} Ride Offers · Counter-Bidding · Live Map · 10% Fee Model`
               : 'Offer Your Fare · Captain Counter-Bids · Live Map · 10% Fee Model'}
           </p>
-          <h1 className="mt-1 font-display text-2xl font-bold text-slate-900">
+          <h1 className="mt-1 font-display text-2xl font-bold text-white">
             {isCaptainRole
               ? `Captain Ride Console (${captainVehicleType.toUpperCase()})`
               : 'Cab, Auto & Co-Rider Hub'}
@@ -687,15 +696,11 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
         </div>
 
         {!isCaptainRole && (
-          <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 sm:w-80">
+          <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-black/60 p-1 sm:w-80">
             <button
               type="button"
               onClick={() => setModuleTab('book')}
-              className={`flex min-h-[42px] items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition cursor-pointer ${
-                moduleTab === 'book'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              className={segCls(moduleTab === 'book')}
             >
               <Car className="h-4 w-4" />
               <span>Cab / Auto</span>
@@ -703,66 +708,61 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
             <button
               type="button"
               onClick={() => setModuleTab('coriders')}
-              className={`flex min-h-[42px] items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition cursor-pointer ${
-                moduleTab === 'coriders'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              className={segCls(moduleTab === 'coriders')}
             >
               <Users className="h-4 w-4" />
               <span>Co-Riders (±2h)</span>
             </button>
           </div>
         )}
-      </div>
+      </RgbPanel>
 
       {actionMessage && (
-        <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+        <div className={alertOk}>
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
           <span>{actionMessage}</span>
         </div>
       )}
 
       {errorMessage && (
-        <div className="flex items-center gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-900">
-          <AlertTriangle className="h-4 w-4 shrink-0 text-red-700" />
+        <div className={alertErr}>
+          <AlertTriangle className="h-4 w-4 shrink-0 text-red-400" />
           <span>{errorMessage}</span>
         </div>
       )}
 
       {!isCaptainRole && moduleTab === 'coriders' ? (
-        <CoRidersTab
-          user={user}
-          rides={rideRequestsOnly}
-          defaultTimeMs={new Date(departureInput).getTime() || Date.now()}
-        />
+        /* Dark overrides for CoRidersTab's light classes (stopgap until that file is themed) */
+        <div className="space-y-3 [&_.bg-white]:bg-zinc-950/80 [&_.bg-slate-50]:bg-white/[0.03] [&_.bg-slate-100]:bg-white/[0.06] [&_.border-slate-200]:border-white/10 [&_.border-slate-100]:border-white/10 [&_.text-slate-900]:text-zinc-100 [&_.text-slate-700]:text-zinc-300 [&_.text-slate-600]:text-zinc-400 [&_.text-slate-500]:text-zinc-500 [&_input]:border-white/10 [&_input]:bg-black/60 [&_input]:text-zinc-100 [&_select]:border-white/10 [&_select]:bg-black/60 [&_select]:text-zinc-100">
+          <CoRidersTab
+            user={user}
+            rides={rideRequestsOnly}
+            defaultTimeMs={new Date(departureInput).getTime() || Date.now()}
+          />
+        </div>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Left Panel: Rider Booking (non-captain only) OR Captain Console */}
+          {/* Left panel: rider booking OR captain console */}
           <div className="space-y-4 lg:col-span-5">
             {!isCaptainRole ? (
               activeRiderRide ? (
-                <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
+                <RgbPanel surfaceClassName="space-y-5 p-6">
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">
-                        {activeRiderRide.status === 'searching' &&
-                          'Waiting for Captain Offers'}
-                        {activeRiderRide.status === 'accepted' &&
-                          'Captain En Route to Pickup'}
+                      <p className="text-xs font-semibold uppercase tracking-wide text-sky-300">
+                        {activeRiderRide.status === 'searching' && 'Waiting for Captain Offers'}
+                        {activeRiderRide.status === 'accepted' && 'Captain En Route to Pickup'}
                         {activeRiderRide.status === 'ongoing' && 'Trip In Progress'}
                       </p>
-                      <h2 className="mt-1 font-display text-lg font-bold text-slate-900">
+                      <h2 className="mt-1 font-display text-lg font-bold text-white">
                         {activeRiderRide.pickupName} → {activeRiderRide.dropName}
                       </h2>
                     </div>
                     <div className="text-right">
-                      <p className="text-[11px] font-medium text-slate-500">
-                        {activeRiderRide.status === 'searching'
-                          ? 'Your Offer'
-                          : 'Agreed Fare'}
+                      <p className="text-[11px] font-medium text-zinc-500">
+                        {activeRiderRide.status === 'searching' ? 'Your Offer' : 'Agreed Fare'}
                       </p>
-                      <p className="font-mono text-xl font-bold text-slate-900 tabular-nums">
+                      <p className="font-mono text-xl font-bold text-white tabular-nums">
                         {APP_CONFIG.currencySymbol}
                         {activeRiderRide.fare}
                       </p>
@@ -770,36 +770,28 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                   </div>
 
                   {activeRiderRide.status === 'searching' && (
-                    <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5">
-                      <span className="text-xs font-semibold text-slate-700">
-                        Adjust Offer
-                      </span>
+                    <div className={`flex items-center justify-between px-4 py-2.5 ${insetCard}`}>
+                      <span className="text-xs font-semibold text-zinc-300">Adjust Offer</span>
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
                           onClick={() =>
-                            handleUpdateRiderOffer(
-                              activeRiderRide,
-                              activeRiderRide.fare - 5
-                            )
+                            handleUpdateRiderOffer(activeRiderRide, activeRiderRide.fare - 5)
                           }
-                          className="h-8 w-8 rounded-lg border border-slate-300 bg-white font-mono text-sm font-bold text-slate-800 hover:bg-slate-100 cursor-pointer"
+                          className={stepBtnSm}
                         >
                           -5
                         </button>
-                        <span className="min-w-[54px] text-center font-mono text-sm font-bold text-slate-900 tabular-nums">
+                        <span className="min-w-[54px] text-center font-mono text-sm font-bold text-white tabular-nums">
                           {APP_CONFIG.currencySymbol}
                           {activeRiderRide.fare}
                         </span>
                         <button
                           type="button"
                           onClick={() =>
-                            handleUpdateRiderOffer(
-                              activeRiderRide,
-                              activeRiderRide.fare + 5
-                            )
+                            handleUpdateRiderOffer(activeRiderRide, activeRiderRide.fare + 5)
                           }
-                          className="h-8 w-8 rounded-lg border border-slate-300 bg-white font-mono text-sm font-bold text-slate-800 hover:bg-slate-100 cursor-pointer"
+                          className={stepBtnSm}
                         >
                           +5
                         </button>
@@ -810,16 +802,14 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                   {activeRiderRide.status === 'searching' && (
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between">
-                        <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                        <h3 className="text-xs font-bold uppercase tracking-wide text-zinc-300">
                           Captain Bids ({activeRiderBids.length})
                         </h3>
-                        <span className="text-[11px] text-slate-500">
-                          Sorted by lowest fare
-                        </span>
+                        <span className="text-[11px] text-zinc-500">Sorted by lowest fare</span>
                       </div>
 
                       {activeRiderBids.length === 0 ? (
-                        <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500">
+                        <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] p-4 text-center text-xs text-zinc-500">
                           No counter-offers yet. Captains can accept your offer or send a bid.
                         </div>
                       ) : (
@@ -827,19 +817,19 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                           {activeRiderBids.map((bid) => (
                             <div
                               key={bid.captainId}
-                              className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5"
+                              className="space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5"
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <div>
-                                  <p className="text-sm font-bold text-slate-900">
+                                  <p className="text-sm font-bold text-white">
                                     {bid.captainName} · {bid.captainVehicleNumber}
                                   </p>
-                                  <p className="text-[11px] text-slate-500">
+                                  <p className="text-[11px] text-zinc-500">
                                     {bid.vehicleType.toUpperCase()}
                                     {bid.etaMinutes ? ` · ~${bid.etaMinutes} min away` : ''}
                                   </p>
                                 </div>
-                                <span className="font-mono text-base font-bold text-blue-800 tabular-nums">
+                                <span className="font-mono text-base font-bold text-sky-300 tabular-nums">
                                   {APP_CONFIG.currencySymbol}
                                   {bid.offeredFare}
                                 </span>
@@ -847,20 +837,16 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                               <div className="grid grid-cols-2 gap-2">
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    handleRiderAcceptBid(activeRiderRide, bid)
-                                  }
-                                  className="h-9 rounded-xl bg-emerald-600 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                                  onClick={() => handleRiderAcceptBid(activeRiderRide, bid)}
+                                  className="h-9 cursor-pointer rounded-xl bg-emerald-500 text-xs font-semibold text-black hover:bg-emerald-400"
                                 >
                                   Accept {APP_CONFIG.currencySymbol}
                                   {bid.offeredFare}
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    handleRiderDeclineBid(activeRiderRide, bid)
-                                  }
-                                  className="inline-flex h-9 items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                  onClick={() => handleRiderDeclineBid(activeRiderRide, bid)}
+                                  className={`${ghostBtn} h-9 gap-1`}
                                 >
                                   <XCircle className="h-3.5 w-3.5" />
                                   <span>Decline</span>
@@ -873,36 +859,31 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3">
+                  <div className="flex items-center justify-between rounded-2xl border border-sky-400/30 bg-sky-500/10 px-4 py-3">
                     <div className="flex items-center gap-2.5">
-                      <KeyRound className="h-5 w-5 text-blue-700" />
+                      <KeyRound className="h-5 w-5 text-sky-300" />
                       <div>
-                        <p className="text-xs font-semibold text-blue-900">
-                          Ride Start OTP
-                        </p>
-                        <p className="text-[11px] text-blue-700">
-                          Share this code with your Captain
-                        </p>
+                        <p className="text-xs font-semibold text-sky-100">Ride Start OTP</p>
+                        <p className="text-[11px] text-sky-300/80">Share this code with your Captain</p>
                       </div>
                     </div>
-                    <span className="font-mono text-2xl font-bold tracking-widest text-blue-900 tabular-nums">
+                    <span className="rgb-shell-text font-mono text-2xl font-bold tracking-widest tabular-nums">
                       {activeRiderRide.otp}
                     </span>
                   </div>
 
                   {activeRiderRide.captainName && (
-                    <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
+                    <div className={`flex items-center justify-between px-4 py-3 ${insetCard}`}>
                       <div>
-                        <p className="text-xs text-slate-500">Assigned Captain</p>
-                        <p className="text-sm font-bold text-slate-900">
-                          {activeRiderRide.captainName} ·{' '}
-                          {activeRiderRide.captainVehicleNumber}
+                        <p className="text-xs text-zinc-500">Assigned Captain</p>
+                        <p className="text-sm font-bold text-white">
+                          {activeRiderRide.captainName} · {activeRiderRide.captainVehicleNumber}
                         </p>
                       </div>
                       {activeRiderRide.captainPhone && (
                         <a
                           href={`tel:${activeRiderRide.captainPhone}`}
-                          className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-semibold text-white"
+                          className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/15"
                         >
                           <Phone className="h-3.5 w-3.5" />
                           <span>Call</span>
@@ -915,42 +896,35 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                     <button
                       type="button"
                       onClick={() => handleCancelRide(activeRiderRide.id)}
-                      className="h-11 w-full rounded-xl border border-red-200 bg-red-50 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                      className="h-11 w-full cursor-pointer rounded-xl border border-red-400/30 bg-red-500/10 text-xs font-semibold text-red-300 hover:bg-red-500/20"
                     >
                       Cancel Ride Request
                     </button>
                   )}
-                </div>
+                </RgbPanel>
               ) : (
-                <form
-                  onSubmit={handleBookRide}
-                  className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4"
-                >
+                <RgbPanel tag="form" onSubmit={handleBookRide} surfaceClassName="space-y-4 p-6">
                   <div className="flex items-center justify-between">
-                    <h2 className="font-display text-lg font-bold text-slate-900">
-                      Offer Your Fare
-                    </h2>
+                    <h2 className="font-display text-lg font-bold text-white">Offer Your Fare</h2>
                     <button
                       type="button"
                       onClick={handleUseCurrentGps}
-                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                      className={`${ghostBtn} min-h-[36px]`}
                     >
-                      <LocateFixed className="h-3.5 w-3.5 text-blue-700" />
+                      <LocateFixed className="h-3.5 w-3.5 text-sky-300" />
                       <span>Use GPS</span>
                     </button>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700">
-                      Pickup Location
-                    </label>
+                    <label className={labelCls}>Pickup Location</label>
                     <select
                       value={pickupId}
                       onChange={(e) => {
                         setPickupId(e.target.value);
                         setCustomPickupCoords(null);
                       }}
-                      className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                      className={`mt-1.5 ${fieldCls}`}
                     >
                       {CAMPUS_LOCATIONS.map((loc) => (
                         <option key={loc.id} value={loc.id}>
@@ -961,13 +935,11 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700">
-                      Drop Destination
-                    </label>
+                    <label className={labelCls}>Drop Destination</label>
                     <select
                       value={dropId}
                       onChange={(e) => setDropId(e.target.value)}
-                      className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                      className={`mt-1.5 ${fieldCls}`}
                     >
                       {CAMPUS_LOCATIONS.map((loc) => (
                         <option key={loc.id} value={loc.id}>
@@ -978,9 +950,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700">
-                      Select Vehicle
-                    </label>
+                    <label className={labelCls}>Select Vehicle</label>
                     <div className="mt-1.5 grid grid-cols-2 gap-2">
                       {VEHICLE_TYPES.map((v) => {
                         const vFare = estimateFare(distanceKm, v.id);
@@ -993,22 +963,20 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                               setVehicleType(v.id);
                               setFareManuallyEdited(false);
                             }}
-                            className={`flex flex-col rounded-xl border p-3 text-left transition cursor-pointer ${
+                            className={`flex cursor-pointer flex-col rounded-xl border p-3 text-left transition ${
                               active
-                                ? 'border-blue-700 bg-blue-50/70'
-                                : 'border-slate-200 bg-white hover:bg-slate-50'
+                                ? 'border-sky-400/60 bg-sky-500/10 shadow-[0_0_22px_-10px_rgba(66,133,244,0.9)]'
+                                : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.05]'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-bold text-slate-900">
-                                {v.label}
-                              </span>
-                              <span className="font-mono text-xs font-bold text-blue-800 tabular-nums">
+                              <span className="text-xs font-bold text-white">{v.label}</span>
+                              <span className="font-mono text-xs font-bold text-sky-300 tabular-nums">
                                 ~{APP_CONFIG.currencySymbol}
                                 {vFare}
                               </span>
                             </div>
-                            <span className="mt-1 text-[11px] text-slate-500">
+                            <span className="mt-1 text-[11px] text-zinc-500">
                               {v.etaMinutes} min · {v.capacity} seats
                             </span>
                           </button>
@@ -1017,12 +985,12 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-blue-200 bg-blue-50/50 p-3.5 space-y-2.5">
+                  <div className="space-y-2.5 rounded-2xl border border-sky-400/25 bg-sky-500/5 p-3.5">
                     <div className="flex items-center justify-between">
-                      <label className="text-xs font-bold text-slate-800">
+                      <label className="text-xs font-bold text-zinc-100">
                         Your Fare Offer ({APP_CONFIG.currencySymbol})
                       </label>
-                      <span className="text-[11px] text-slate-500 tabular-nums">
+                      <span className="text-[11px] text-zinc-500 tabular-nums">
                         Est: {APP_CONFIG.currencySymbol}
                         {estimatedFare} · {distanceKm} km
                       </span>
@@ -1032,7 +1000,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                       <button
                         type="button"
                         onClick={() => adjustRiderOffer(-5)}
-                        className="h-11 w-11 shrink-0 rounded-xl border border-slate-300 bg-white font-mono text-sm font-bold text-slate-800 hover:bg-slate-100 cursor-pointer"
+                        className={stepBtnLg}
                       >
                         -5
                       </button>
@@ -1045,12 +1013,12 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                           setFareManuallyEdited(true);
                           setOfferFareInput(e.target.value);
                         }}
-                        className="h-11 w-full rounded-xl border border-blue-300 bg-white px-3 text-center font-mono text-base font-bold text-slate-900 outline-none focus:border-blue-700"
+                        className="h-11 w-full rounded-xl border border-sky-400/40 bg-black/60 px-3 text-center font-mono text-base font-bold text-white outline-none focus:border-sky-300 focus:ring-2 focus:ring-sky-400/15"
                       />
                       <button
                         type="button"
                         onClick={() => adjustRiderOffer(5)}
-                        className="h-11 w-11 shrink-0 rounded-xl border border-slate-300 bg-white font-mono text-sm font-bold text-slate-800 hover:bg-slate-100 cursor-pointer"
+                        className={stepBtnLg}
                       >
                         +5
                       </button>
@@ -1058,23 +1026,23 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700">
+                    <label className={labelCls}>
                       Departure Date & Time (Used for ±2h Co-Rider Matching)
                     </label>
                     <input
                       type="datetime-local"
                       value={departureInput}
                       onChange={(e) => setDepartureInput(e.target.value)}
-                      className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                      className={`mt-1.5 ${fieldCls}`}
                     />
                   </div>
 
-                  <label className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-medium text-slate-700 cursor-pointer">
+                  <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs font-medium text-zinc-300">
                     <input
                       type="checkbox"
                       checked={allowSharing}
                       onChange={(e) => setAllowSharing(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 text-blue-700"
+                      className="h-4 w-4 rounded accent-sky-500"
                     />
                     <span>List ride in Nearby Co-Riders (±2h) to split fare</span>
                   </label>
@@ -1082,7 +1050,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                   <button
                     type="submit"
                     disabled={bookingBusy}
-                    className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:opacity-60 cursor-pointer"
+                    className="rgb-shell-btn flex h-12 w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold disabled:opacity-60"
                   >
                     <Navigation className="h-4 w-4" />
                     <span>
@@ -1091,55 +1059,48 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                         : `Post Offer · ${APP_CONFIG.currencySymbol}${riderOfferFare} (${selectedVehicleConfig.label})`}
                     </span>
                   </button>
-                </form>
+                </RgbPanel>
               )
             ) : (
-              /* Captain Console */
+              /* Captain console */
               <div className="space-y-4">
                 {isCaptainLocked && captainProfile ? (
-                  <form
-                    onSubmit={handleClearCommission}
-                    className="rounded-3xl border border-amber-300 bg-amber-50 p-6 shadow-sm space-y-4"
-                  >
+                  <RgbPanel tag="form" onSubmit={handleClearCommission} surfaceClassName="space-y-4 p-6">
                     <div className="flex items-start gap-3">
-                      <AlertTriangle className="h-6 w-6 shrink-0 text-amber-700" />
+                      <AlertTriangle className="h-6 w-6 shrink-0 text-amber-300" />
                       <div>
-                        <h2 className="font-display text-lg font-bold text-slate-900">
+                        <h2 className="font-display text-lg font-bold text-white">
                           10% Commission Due · Admin Approval Required
                         </h2>
-                        <p className="mt-1 text-xs leading-relaxed text-slate-700">
+                        <p className="mt-1 text-xs leading-relaxed text-zinc-400">
                           Submit your 10% platform commission below, then wait for Admin CRM approval to unlock new rides.
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between rounded-2xl border border-amber-200 bg-white px-4 py-3">
-                      <span className="text-xs font-semibold text-slate-600">
-                        Pending 10% Commission
-                      </span>
-                      <span className="font-mono text-xl font-bold text-amber-800 tabular-nums">
+                    <div className={`flex items-center justify-between px-4 py-3 ${insetCard} border-amber-400/25`}>
+                      <span className="text-xs font-semibold text-zinc-400">Pending 10% Commission</span>
+                      <span className="font-mono text-xl font-bold text-amber-300 tabular-nums">
                         {APP_CONFIG.currencySymbol}
                         {captainProfile.pendingCommission}
                       </span>
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700">
-                        UPI / Payment Reference ID
-                      </label>
+                      <label className={labelCls}>UPI / Payment Reference ID</label>
                       <input
                         type="text"
                         value={upiReference}
                         onChange={(e) => setUpiReference(e.target.value)}
                         placeholder="UPI Ref / Payment ID"
-                        className="mt-1.5 h-11 w-full rounded-xl border border-amber-200 bg-white px-3 font-mono text-sm text-slate-900 outline-none focus:border-amber-600"
+                        className={`mt-1.5 ${fieldCls} font-mono`}
                       />
                     </div>
 
                     <button
                       type="submit"
                       disabled={captainBusy}
-                      className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+                      className="rgb-shell-btn flex h-12 w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold disabled:opacity-60"
                     >
                       <CreditCard className="h-4 w-4" />
                       <span>
@@ -1148,22 +1109,21 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                           : `Pay 10% Commission (${APP_CONFIG.currencySymbol}${captainProfile.pendingCommission})`}
                       </span>
                     </button>
-                  </form>
+                  </RgbPanel>
                 ) : activeCaptainRide ? (
-                  <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+                  <RgbPanel surfaceClassName="space-y-4 p-6">
                     <div>
-                      <p className="text-xs font-semibold text-emerald-700">
+                      <p className="text-xs font-semibold text-emerald-300">
                         {activeCaptainRide.status === 'accepted'
                           ? 'Ride Locked With You · Verify Rider OTP'
                           : 'Trip Ongoing · Live Map Active'}
                       </p>
-                      <h2 className="mt-1 font-display text-lg font-bold text-slate-900">
+                      <h2 className="mt-1 font-display text-lg font-bold text-white">
                         {activeCaptainRide.pickupName} → {activeCaptainRide.dropName}
                       </h2>
-                      <p className="mt-1 text-xs text-slate-600 tabular-nums">
-                        Rider: {activeCaptainRide.riderName} ·{' '}
-                        {activeCaptainRide.riderPhone} · Agreed Fare{' '}
-                        <strong>
+                      <p className="mt-1 text-xs text-zinc-400 tabular-nums">
+                        Rider: {activeCaptainRide.riderName} · {activeCaptainRide.riderPhone} · Agreed Fare{' '}
+                        <strong className="text-white">
                           {APP_CONFIG.currencySymbol}
                           {activeCaptainRide.fare}
                         </strong>
@@ -1171,36 +1131,32 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                     </div>
 
                     {activeCaptainRide.status === 'accepted' ? (
-                      <div className="space-y-3 border-t border-slate-100 pt-4">
-                        <label className="block text-xs font-semibold text-slate-700">
-                          Enter 4-Digit Rider OTP to Start Ride
-                        </label>
+                      <div className="space-y-3 border-t border-white/10 pt-4">
+                        <label className={labelCls}>Enter 4-Digit Rider OTP to Start Ride</label>
                         <input
                           type="text"
                           maxLength={4}
                           inputMode="numeric"
                           value={otpInput}
-                          onChange={(e) =>
-                            setOtpInput(e.target.value.replace(/\D/g, ''))
-                          }
+                          onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ''))}
                           placeholder="4-digit OTP"
-                          className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 text-center font-mono text-lg font-bold tracking-widest text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                          className="h-12 w-full rounded-xl border border-white/10 bg-black/60 px-4 text-center font-mono text-lg font-bold tracking-widest text-white outline-none focus:border-sky-400/60 focus:ring-2 focus:ring-sky-400/15"
                         />
                         <button
                           type="button"
                           disabled={captainBusy || otpInput.length !== 4}
                           onClick={() => handleVerifyOtpAndStart(activeCaptainRide)}
-                          className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-700 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50 cursor-pointer"
+                          className="rgb-shell-btn flex h-12 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold disabled:opacity-50"
                         >
                           <KeyRound className="h-4 w-4" />
                           <span>Verify OTP & Start Ride</span>
                         </button>
                       </div>
                     ) : (
-                      <div className="space-y-3 border-t border-slate-100 pt-4">
-                        <p className="text-xs text-slate-600 tabular-nums">
+                      <div className="space-y-3 border-t border-white/10 pt-4">
+                        <p className="text-xs text-zinc-400 tabular-nums">
                           Completing this ride calculates a 10% fee (
-                          <strong>
+                          <strong className="text-white">
                             {APP_CONFIG.currencySymbol}
                             {Math.round(activeCaptainRide.fare * 0.1)}
                           </strong>
@@ -1210,7 +1166,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                           type="button"
                           disabled={captainBusy}
                           onClick={() => handleCompleteRide(activeCaptainRide)}
-                          className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
+                          className="flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-500 text-sm font-semibold text-black hover:bg-emerald-400 disabled:opacity-60"
                         >
                           <CheckCircle2 className="h-4 w-4" />
                           <span>
@@ -1220,20 +1176,18 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                         </button>
                       </div>
                     )}
-                  </div>
+                  </RgbPanel>
                 ) : (
-                  <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+                  <RgbPanel surfaceClassName="space-y-4 p-6">
                     <div className="flex items-center justify-between">
-                      <h2 className="font-display text-lg font-bold text-slate-900">
+                      <h2 className="font-display text-lg font-bold text-white">
                         Available {captainVehicleType.toUpperCase()} Rides ({searchingRides.length})
                       </h2>
-                      <span className="text-xs font-semibold text-emerald-700">
-                        Unlocked
-                      </span>
+                      <span className="text-xs font-semibold text-emerald-300">Unlocked</span>
                     </div>
 
                     {searchingRides.length === 0 ? (
-                      <p className="rounded-2xl bg-slate-50 p-5 text-center text-xs text-slate-500">
+                      <p className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 text-center text-xs text-zinc-500">
                         No {captainVehicleType.toUpperCase()} ride requests right now. Matching rides appear live.
                       </p>
                     ) : (
@@ -1244,34 +1198,31 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                             bidFareByRide[ride.id] ??
                             String(myExistingBid?.offeredFare ?? ride.fare);
                           const currentEtaVal =
-                            bidEtaByRide[ride.id] ??
-                            String(myExistingBid?.etaMinutes ?? 5);
+                            bidEtaByRide[ride.id] ?? String(myExistingBid?.etaMinutes ?? 5);
 
                           return (
                             <div
                               key={ride.id}
-                              className="rounded-2xl border border-slate-200 p-4 space-y-3"
+                              className="space-y-3 rounded-2xl border border-white/10 bg-black/40 p-4"
                             >
                               <div className="flex items-start justify-between gap-3">
                                 <div>
-                                  <p className="text-xs font-medium text-slate-500">
-                                    {ride.riderName} ·{' '}
-                                    {ride.vehicleType.toUpperCase()}
+                                  <p className="text-xs font-medium text-zinc-500">
+                                    {ride.riderName} · {ride.vehicleType.toUpperCase()}
                                   </p>
-                                  <p className="mt-0.5 text-sm font-bold text-slate-900">
+                                  <p className="mt-0.5 text-sm font-bold text-white">
                                     {ride.pickupName} → {ride.dropName}
                                   </p>
-                                  <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-                                    {ride.distanceKm} km · 10% Fee:{' '}
-                                    {APP_CONFIG.currencySymbol}
+                                  <p className="mt-0.5 text-xs text-zinc-500 tabular-nums">
+                                    {ride.distanceKm} km · 10% Fee: {APP_CONFIG.currencySymbol}
                                     {Math.round(ride.fare * 0.1)}
                                   </p>
                                 </div>
                                 <div className="text-right">
-                                  <span className="block text-[10px] font-medium text-slate-500">
+                                  <span className="block text-[10px] font-medium text-zinc-500">
                                     Rider Fare
                                   </span>
-                                  <span className="font-mono text-base font-bold text-slate-900 tabular-nums">
+                                  <span className="font-mono text-base font-bold text-white tabular-nums">
                                     {APP_CONFIG.currencySymbol}
                                     {ride.fare}
                                   </span>
@@ -1282,7 +1233,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                                 type="button"
                                 disabled={captainBusy}
                                 onClick={() => handleAcceptOfferDirectly(ride)}
-                                className="h-10 w-full rounded-xl bg-slate-900 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                                className="h-10 w-full cursor-pointer rounded-xl bg-white text-xs font-semibold text-black hover:bg-zinc-200 disabled:opacity-50"
                               >
                                 Accept Fare ({APP_CONFIG.currencySymbol}
                                 {ride.fare})
@@ -1300,7 +1251,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                                     }))
                                   }
                                   placeholder="Your ₹"
-                                  className="col-span-5 h-10 rounded-xl border border-slate-200 bg-slate-50 px-2.5 font-mono text-xs font-bold text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                                  className="col-span-5 h-10 rounded-xl border border-white/10 bg-black/60 px-2.5 font-mono text-xs font-bold text-white outline-none focus:border-sky-400/60"
                                 />
                                 <input
                                   type="number"
@@ -1313,18 +1264,16 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                                     }))
                                   }
                                   placeholder="ETA min"
-                                  className="col-span-3 h-10 rounded-xl border border-slate-200 bg-slate-50 px-2 font-mono text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                                  className="col-span-3 h-10 rounded-xl border border-white/10 bg-black/60 px-2 font-mono text-xs font-semibold text-white outline-none focus:border-sky-400/60"
                                 />
                                 <button
                                   type="button"
                                   disabled={captainBusy}
                                   onClick={() => handleSendCounterOffer(ride)}
-                                  className="col-span-4 inline-flex h-10 items-center justify-center gap-1 rounded-xl border border-blue-700 bg-blue-50 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50 cursor-pointer"
+                                  className="col-span-4 inline-flex h-10 cursor-pointer items-center justify-center gap-1 rounded-xl border border-sky-400/40 bg-sky-500/10 text-xs font-semibold text-sky-200 hover:bg-sky-500/20 disabled:opacity-50"
                                 >
                                   <Gavel className="h-3.5 w-3.5" />
-                                  <span>
-                                    {myExistingBid ? 'Update Bid' : 'Send Bid'}
-                                  </span>
+                                  <span>{myExistingBid ? 'Update Bid' : 'Send Bid'}</span>
                                 </button>
                               </div>
                             </div>
@@ -1332,45 +1281,44 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                         })}
                       </div>
                     )}
-                  </div>
+                  </RgbPanel>
                 )}
               </div>
             )}
           </div>
 
-          {/* Right Panel: Live Leaflet Map & Route Telemetry */}
+          {/* Right panel: live map */}
           <div className="space-y-4 lg:col-span-7">
-            <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+            <RgbPanel glow={false} surfaceClassName="p-4 sm:p-5">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="font-display text-base font-bold text-slate-900">
+                  <h2 className="font-display text-base font-bold text-white">
                     Live Campus & Rupnagar Route Map
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-zinc-500">
                     P = Pickup · D = Drop · C = Live Captain Location
                   </p>
                 </div>
-                <span className="font-mono text-xs font-semibold text-slate-700 tabular-nums">
-                  {displayRide
-                    ? `${displayRide.distanceKm} km`
-                    : `${distanceKm} km`}
+                <span className="font-mono text-xs font-semibold text-sky-300 tabular-nums">
+                  {displayRide ? `${displayRide.distanceKm} km` : `${distanceKm} km`}
                 </span>
               </div>
 
-              <LeafletMap
-                pickup={mapPickup}
-                pickupLabel={displayRide?.pickupName || pickupLocation.name}
-                drop={mapDrop}
-                dropLabel={displayRide?.dropName || dropLocation.name}
-                captain={mapCaptain}
-                captainLabel={
-                  displayRide?.captainName
-                    ? `Captain ${displayRide.captainName}`
-                    : 'Captain'
-                }
-                heightClass="h-72 sm:h-[420px]"
-              />
-            </div>
+              {/* Dark map: invert tiles, then correct hue back */}
+              <div className="overflow-hidden rounded-2xl border border-white/10 [&_.leaflet-container]:bg-zinc-950 [&_.leaflet-tile-pane]:invert [&_.leaflet-tile-pane]:hue-rotate-180">
+                <LeafletMap
+                  pickup={mapPickup}
+                  pickupLabel={displayRide?.pickupName || pickupLocation.name}
+                  drop={mapDrop}
+                  dropLabel={displayRide?.dropName || dropLocation.name}
+                  captain={mapCaptain}
+                  captainLabel={
+                    displayRide?.captainName ? `Captain ${displayRide.captainName}` : 'Captain'
+                  }
+                  heightClass="h-72 sm:h-[420px]"
+                />
+              </div>
+            </RgbPanel>
           </div>
         </div>
       )}
