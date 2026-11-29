@@ -287,7 +287,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                 <p className="mt-1 text-xs leading-relaxed text-zinc-400">
                   {isPaidPendingApproval
                     ? 'Aapka order place ho chuka hai. Aap QR hide karke app mein baaki kaam bhi kar sakte hain; admin approval tak My Orders se Pay Now se QR khul sakta hai.'
-                    : `To be paid before order pickup, for confirming your order! It'll be compensated from your final bill during drop off.`}
+                    : `Order pickup will be done after advance payment! It'll be compensated from your final bill during drop off.`}
                 </p>
               </div>
 
@@ -655,7 +655,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                         <p className="mt-0.5 text-xs text-zinc-400">Note: {order.notes}</p>
                       )}
                       <p className="mt-1 text-[11px] text-zinc-400 tabular-nums">
-                        Advance ({APP_CONFIG.currencySymbol}{ADVANCE_PER_ITEM}/item):{' '}
+                        Pay in Advance:
                         <strong className="text-emerald-300">
                           {APP_CONFIG.currencySymbol}
                           {advAmt}
