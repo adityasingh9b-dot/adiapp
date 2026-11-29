@@ -190,7 +190,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
         surfaceClassName="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between"
       >
         <div>
-          <p className={eyebrow}>Campus Laundry & Dry Cleaning · Live Rates</p>
+          
           <h1 className="mt-1 font-display text-2xl font-bold text-white">
             Dry Clean & Laundry
           </h1>

@@ -584,9 +584,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             icon={ShoppingBag}
             iconClassName="text-amber-300"
             trailing={ArrowUpRight}
-            kicker="E-Commerce · In-App WebView"
-            title="Heera Campus Store"
-            body="Shop essentials, electronics, and campus merchandise inside AdiAPP with instant back navigation."
+            kicker="Daily Grocery needs"
+            title="~AdiMart 🛒"
+            body="Shop your daily essentials from variety of available products, delivered before 100mins!"
           />
           <ServiceTile
             onClick={() => onNavigate('laundry')}
@@ -595,16 +595,16 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             trailing={ChevronRight}
             kicker="Wash · Steam Iron · Dry Cleaning"
             title="Dry Clean & Laundry"
-            body="Browse categorized garment rates, book hostel room pickup, and track live order progress."
+            body="Wash shoes, dry clean blankets / coats, and many more! (requires an advanced payment of Rs.10/item to avoid fake orders & will be compensated from final payment)"
           />
           <ServiceTile
             onClick={() => onNavigate('cabs')}
             icon={Car}
             iconClassName="text-sky-300"
             trailing={ChevronRight}
-            kicker="Live Leaflet Map · OTP Rides · ±2h Co-Riders"
-            title="Cab & Auto Booking"
-            body="Book Autos, E-Rickshaws, Bikes, or Cabs with OTP verification or split fares with nearby co-riders."
+            kicker="book ride with college mates"
+            title="Ride Booking"
+            body="Book Autos, Bikes, or Cabs with OTP verification and split fares with your co-riders!"
           />
           <ServiceTile
             onClick={() => onNavigate('ambulance')}
