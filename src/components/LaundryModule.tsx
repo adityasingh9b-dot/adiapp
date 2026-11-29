@@ -23,7 +23,7 @@ import type {
   LaundryServiceItem,
   UserProfile,
 } from '../types';
-import {RgbPanel, cardSoft, eyebrow, fieldCls, insetCard, labelCls, segCls} from './RgbUi';
+import {RgbPanel, cardSoft, fieldCls, insetCard, labelCls, segCls} from './RgbUi';
 
 const ADVANCE_PER_ITEM = 10;
 const COMMISSION_UPI_ID = 'acpedwardlivingston-1@okhdfcbank';
@@ -63,7 +63,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
   const [markingPaid, setMarkingPaid] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  // Active order ID whose QR is being shown (stays locked until admin approves)
+  // Active order ID whose QR modal is currently open (can be closed anytime by user)
   const [activeQrOrderId, setActiveQrOrderId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -107,7 +107,6 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
     if (!activeQrOrderId) return null;
     const found = orders.find((o) => o.id === activeQrOrderId) || null;
     if (!found) return null;
-    // Once admin approves, automatically unlock QR modal
     if (found.paymentStatus === 'approved') return null;
     return found;
   }, [orders, activeQrOrderId]);
@@ -242,7 +241,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
       });
       setActiveQrOrderId(order.id);
       setFeedback(
-        'Order placed! QR will stay visible until Admin approves your payment.'
+        'Order placed! Aap QR hata kar app mein baaki kaam bhi kar sakte hain; My Orders se QR dubara khol sakte hain.'
       );
     } finally {
       setMarkingPaid(false);
@@ -262,12 +261,12 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
 
   return (
     <div className="space-y-6 [color-scheme:dark]">
-      {/* QR Payment & Approval Lock Modal (stays visible after Paid until Admin approves) */}
+      {/* QR Payment Modal — user can close anytime to continue using the app */}
       {activeQrOrder && (
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 backdrop-blur-md"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md"
         >
           <RgbPanel
             className="w-full max-w-md"
@@ -282,26 +281,24 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                 </p>
                 <h2 className="mt-1 font-display text-xl font-bold text-white">
                   {isPaidPendingApproval
-                    ? 'Payment Under Admin Verification'
+                    ? 'Payment Marked · Approval Pending'
                     : 'Scan QR to Pay Advance'}
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-zinc-400">
                   {isPaidPendingApproval
-                    ? 'Aapka order place ho chuka hai. QR screen tab tak dikhegi jab tak Admin screenshot verify karke order approve na kar de.'
+                    ? 'Order placed hai. Aap QR hide karke app mein baaki kaam bhi kar sakte hain—jab tak admin approve na kare, My Orders se View QR se ye QR khul sakta hai.'
                     : `Advance of ${APP_CONFIG.currencySymbol}${ADVANCE_PER_ITEM} per item (${qrItemCount} items) is collected in advance and will be compensated in your order.`}
                 </p>
               </div>
 
-              {!isPaidPendingApproval && (
-                <button
-                  type="button"
-                  onClick={() => setActiveQrOrderId(null)}
-                  className="cursor-pointer rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
-                  aria-label="Close QR"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setActiveQrOrderId(null)}
+                className="cursor-pointer rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
+                aria-label="Close QR"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
 
             <div className={`space-y-2 px-4 py-3 text-xs ${insetCard}`}>
@@ -330,26 +327,44 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
             </div>
 
             {isPaidPendingApproval ? (
-              <div className="flex items-center gap-2.5 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-4 py-3 text-xs font-semibold text-amber-200">
-                <Clock className="h-4 w-4 shrink-0 text-amber-300" />
-                <span>
-                  &ldquo;I Have Paid&rdquo; marked. Admin approval ke baad QR automatically hat jayega.
-                </span>
+              <div className="space-y-3">
+                <div className="flex items-center gap-2.5 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-4 py-3 text-xs font-semibold text-amber-200">
+                  <Clock className="h-4 w-4 shrink-0 text-amber-300" />
+                  <span>
+                    &ldquo;I Have Paid&rdquo; marked. Admin approval ke baad order confirm ho jayega.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveQrOrderId(null)}
+                  className="flex h-11 w-full cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/10 px-4 text-xs font-bold text-white transition hover:bg-white/15"
+                >
+                  Hide QR &amp; Continue in App
+                </button>
               </div>
             ) : (
-              <button
-                type="button"
-                disabled={markingPaid}
-                onClick={() => handleConfirmUserPaid(activeQrOrder)}
-                className="rgb-shell-btn flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold disabled:opacity-60"
-              >
-                <CheckCircle2 className="h-4 w-4" />
-                <span>
-                  {markingPaid
-                    ? 'Placing Order...'
-                    : `I Have Paid ${APP_CONFIG.currencySymbol}${qrAdvanceAmount}`}
-                </span>
-              </button>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <button
+                  type="button"
+                  onClick={() => setActiveQrOrderId(null)}
+                  className="flex h-12 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-white/5 px-4 text-xs font-bold text-zinc-200 transition hover:bg-white/10 sm:w-auto"
+                >
+                  Hide QR
+                </button>
+                <button
+                  type="button"
+                  disabled={markingPaid}
+                  onClick={() => handleConfirmUserPaid(activeQrOrder)}
+                  className="rgb-shell-btn flex h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold disabled:opacity-60"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>
+                    {markingPaid
+                      ? 'Placing Order...'
+                      : `I Have Paid ${APP_CONFIG.currencySymbol}${qrAdvanceAmount}`}
+                  </span>
+                </button>
+              </div>
             )}
           </RgbPanel>
         </div>
@@ -551,8 +566,8 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                   <div className={`space-y-1 px-4 py-3 text-xs ${insetCard}`}>
                     <div className="flex items-center justify-between">
                       <span className="text-zinc-400">
-                        Advance Payment Amount:
-                        
+                        Advance ({APP_CONFIG.currencySymbol}
+                        {ADVANCE_PER_ITEM} × {totalCount} items)
                       </span>
                       <span className="font-mono font-bold text-emerald-300 tabular-nums">
                         {APP_CONFIG.currencySymbol}
@@ -560,7 +575,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                       </span>
                     </div>
                     <p className="text-[11px] text-zinc-500">
-                     To be paid before order pickup, for confirming your order! It'll be compensated from your final bill during drop off.
+                      Advance will be compensated in your order.
                     </p>
                   </div>
                 )}
@@ -650,7 +665,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                         <span className={isApproved ? 'text-emerald-300' : 'text-amber-300'}>
                           {isApproved
                             ? 'Payment Approved'
-                            : 'will be adjusted in final bill'}
+                            : 'Waiting for Admin Approval'}
                         </span>
                       </p>
                     </div>
@@ -671,7 +686,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                           className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
                         >
                           <QrCode className="h-3.5 w-3.5" />
-                          <span>Pay Now</span>
+                          <span>View QR</span>
                         </button>
                       )}
                     </div>
