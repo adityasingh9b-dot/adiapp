@@ -38,6 +38,31 @@ interface LockedCaptainProfile extends CaptainProfile {
 
 const COMMISSION_UPI_ID = 'acpedwardlivingston-1@okhdfcbank';
 const COMMISSION_QR_PATH = '/qr.jpeg';
+const CAPTAIN_LOCK_STORAGE_PREFIX = 'captain_comm_lock_';
+
+function getCaptainLockStorageKey(uid: string): string {
+  return `${CAPTAIN_LOCK_STORAGE_PREFIX}${uid}`;
+}
+
+function readCachedCaptainLock(uid: string): boolean {
+  try {
+    return localStorage.getItem(getCaptainLockStorageKey(uid)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeCachedCaptainLock(uid: string, locked: boolean): void {
+  try {
+    if (locked) {
+      localStorage.setItem(getCaptainLockStorageKey(uid), '1');
+    } else {
+      localStorage.removeItem(getCaptainLockStorageKey(uid));
+    }
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
 
 export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -55,6 +80,8 @@ export default function App() {
   const [captainProfile, setCaptainProfile] = useState<LockedCaptainProfile | null>(
     null
   );
+  const [captainProfileLoaded, setCaptainProfileLoaded] = useState(false);
+  const [cachedCaptainLock, setCachedCaptainLock] = useState(false);
   const [sosRequests, setSosRequests] = useState<AmbulanceRequest[]>([]);
 
   useEffect(() => {
@@ -63,6 +90,7 @@ export default function App() {
         if (restored) {
           setUser(restored);
           if (restored.role === 'captain') {
+            setCachedCaptainLock(readCachedCaptainLock(restored.uid));
             setActiveView('cabs');
             return;
           }
@@ -85,6 +113,13 @@ export default function App() {
   useEffect(() => {
     if (!user) return;
 
+    setCaptainProfileLoaded(false);
+    if (user.role === 'captain') {
+      setCachedCaptainLock(readCachedCaptainLock(user.uid));
+    } else {
+      setCachedCaptainLock(false);
+    }
+
     const unsubRides = subscribeNode<Record<string, RideRequest>>(
       RTDB_PATHS.rides,
       (data) => setRides(recordMapToArray(data))
@@ -95,7 +130,10 @@ export default function App() {
     );
     const unsubCap = subscribeNode<LockedCaptainProfile>(
       `${RTDB_PATHS.rides}/captains/${user.uid}`,
-      (data) => setCaptainProfile(data)
+      (data) => {
+        setCaptainProfile(data);
+        setCaptainProfileLoaded(true);
+      }
     );
     const unsubSos = subscribeNode<Record<string, AmbulanceRequest>>(
       RTDB_PATHS.ambulanceRequests,
@@ -117,6 +155,20 @@ export default function App() {
       cleanupFcm?.();
     };
   }, [user]);
+
+  useEffect(() => {
+    if (!user || user.role !== 'captain' || !captainProfileLoaded) return;
+
+    const shouldLock = Boolean(
+      !captainProfile ||
+        captainProfile.canAcceptRides === false ||
+        (captainProfile.pendingCommission || 0) > 0 ||
+        captainProfile.commissionStatus === 'locked_unpaid'
+    );
+
+    writeCachedCaptainLock(user.uid, shouldLock);
+    setCachedCaptainLock(shouldLock);
+  }, [user, captainProfile, captainProfileLoaded]);
 
   const activeRide = useMemo(() => {
     if (!user) return null;
@@ -144,6 +196,8 @@ export default function App() {
     await logoutSession();
     setUser(null);
     setCaptainProfile(null);
+    setCaptainProfileLoaded(false);
+    setCachedCaptainLock(false);
     setActiveView('home');
     localStorage.removeItem(SESSION_STORAGE_KEYS.activeView);
   };
@@ -171,10 +225,11 @@ export default function App() {
         <AuthScreen
           onAuthenticated={(loggedInUser) => {
             setUser(loggedInUser);
-            if (loggedInUser.role === 'admin') {
-              setActiveView('admin');
-            } else if (loggedInUser.role === 'captain') {
+            if (loggedInUser.role === 'captain') {
+              setCachedCaptainLock(readCachedCaptainLock(loggedInUser.uid));
               setActiveView('cabs');
+            } else if (loggedInUser.role === 'admin') {
+              setActiveView('admin');
             } else {
               setActiveView('home');
             }
@@ -193,19 +248,29 @@ export default function App() {
   const isCaptainUser = user.role === 'captain';
   const isAdmin = user.role === 'admin' && !isCaptainUser;
   const effectiveView: AppView = isCaptainUser ? 'cabs' : activeView;
+
   const isDriverCommissionLocked = Boolean(
     isCaptainUser &&
-      captainProfile &&
-      (!captainProfile.canAcceptRides || (captainProfile.pendingCommission || 0) > 0)
+      (!captainProfileLoaded ||
+        cachedCaptainLock ||
+        !captainProfile ||
+        captainProfile.canAcceptRides === false ||
+        (captainProfile.pendingCommission || 0) > 0 ||
+        captainProfile.commissionStatus === 'locked_unpaid')
   );
 
   const commissionAmount = captainProfile?.pendingCommission || 0;
+  const isVerifyingLockStatus = Boolean(
+    isCaptainUser && !captainProfileLoaded && !cachedCaptainLock
+  );
 
   const handleMarkPaymentSubmitted = async () => {
     if (submittingCommission) return;
     setSubmittingCommission(true);
     try {
       const refId = `QR_${COMMISSION_UPI_ID}_${Date.now()}`;
+      writeCachedCaptainLock(user.uid, true);
+      setCachedCaptainLock(true);
       await Promise.all([
         patchNode(`${RTDB_PATHS.rides}/captains/${user.uid}`, {
           commissionStatus: 'pending_admin_approval',
@@ -224,8 +289,8 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 pb-24 md:pb-10">
-      {/* Full-Screen 10% Commission Lock Screen for Drivers */}
-      {isDriverCommissionLocked && captainProfile && (
+      {/* Full-Screen 10% Commission Lock Screen for Drivers (Fail-Closed) */}
+      {isDriverCommissionLocked && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/95 p-4 text-white backdrop-blur-md">
           <div className="w-full max-w-md rounded-3xl border border-amber-400/40 bg-slate-900 p-6 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto">
             <div>
@@ -236,7 +301,9 @@ export default function App() {
                 Pay Commission to Unlock Rides
               </h2>
               <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-                Scan the QR code below with any UPI app and enter the exact commission amount, then confirm payment for Admin CRM approval.
+                {isVerifyingLockStatus
+                  ? 'Verifying commission status before unlocking rides...'
+                  : 'Scan the QR code below with any UPI app and enter the exact commission amount, then confirm payment for Admin CRM approval.'}
               </p>
             </div>
 
@@ -245,8 +312,9 @@ export default function App() {
                 10% Commission Due
               </span>
               <span className="font-mono text-2xl font-bold text-amber-400 tabular-nums">
-                {APP_CONFIG.currencySymbol}
-                {commissionAmount}
+                {isVerifyingLockStatus
+                  ? '...'
+                  : `${APP_CONFIG.currencySymbol}${commissionAmount}`}
               </span>
             </div>
 
@@ -260,24 +328,32 @@ export default function App() {
                 UPI ID: {COMMISSION_UPI_ID}
               </p>
               <p className="text-center text-[11px] text-slate-500">
-                Pay <strong>{APP_CONFIG.currencySymbol}{commissionAmount}</strong> via GPay / PhonePe / Paytm / BHIM
+                Pay{' '}
+                <strong>
+                  {isVerifyingLockStatus
+                    ? 'pending commission'
+                    : `${APP_CONFIG.currencySymbol}${commissionAmount}`}
+                </strong>{' '}
+                via GPay / PhonePe / Paytm / BHIM
               </p>
             </div>
 
-            {captainProfile.commissionStatus === 'pending_admin_approval' ? (
+            {captainProfile?.commissionStatus === 'pending_admin_approval' ? (
               <div className="rounded-2xl border border-blue-500/40 bg-blue-950/60 px-4 py-3 text-xs font-medium text-blue-200">
                 Payment submitted ({captainProfile.commissionPaymentRef || 'QR'}). Waiting for Admin CRM approval to unlock new rides.
               </div>
             ) : (
               <button
                 type="button"
-                disabled={submittingCommission}
+                disabled={submittingCommission || isVerifyingLockStatus}
                 onClick={handleMarkPaymentSubmitted}
                 className="flex h-12 w-full items-center justify-center rounded-xl bg-amber-500 px-5 text-sm font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-60 cursor-pointer"
               >
-                {submittingCommission
-                  ? 'Submitting...'
-                  : `I Have Paid ${APP_CONFIG.currencySymbol}${commissionAmount}`}
+                {isVerifyingLockStatus
+                  ? 'Checking Lock Status...'
+                  : submittingCommission
+                    ? 'Submitting...'
+                    : `I Have Paid ${APP_CONFIG.currencySymbol}${commissionAmount}`}
               </button>
             )}
           </div>
@@ -498,4 +574,3 @@ export default function App() {
     </div>
   );
 }
-
