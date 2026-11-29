@@ -551,7 +551,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                   <div className={`space-y-1 px-4 py-3 text-xs ${insetCard}`}>
                     <div className="flex items-center justify-between">
                       <span className="text-zinc-400">
-                        Advance ({APP_CONFIG.currencySymbol}
+                        Advance Payment Amount:
                         {ADVANCE_PER_ITEM} × {totalCount} items)
                       </span>
                       <span className="font-mono font-bold text-emerald-300 tabular-nums">
@@ -650,7 +650,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                         <span className={isApproved ? 'text-emerald-300' : 'text-amber-300'}>
                           {isApproved
                             ? 'Payment Approved'
-                            : 'Waiting for Admin Approval'}
+                            : 'will be adjusted in final bill'}
                         </span>
                       </p>
                     </div>
@@ -671,7 +671,7 @@ export const LaundryModule: React.FC<LaundryModuleProps> = ({user}) => {
                           className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
                         >
                           <QrCode className="h-3.5 w-3.5" />
-                          <span>View QR</span>
+                          <span>Pay Now</span>
                         </button>
                       )}
                     </div>
