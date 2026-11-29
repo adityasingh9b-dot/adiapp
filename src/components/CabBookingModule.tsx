@@ -72,13 +72,105 @@ function toLocalDatetimeInput(ms: number): string {
   )}:${pad(d.getMinutes())}`;
 }
 
+function getScheduleBounds(nowMs = Date.now()) {
+  const now = new Date(nowMs);
+  // Tomorrow 00:00 (at least 1 day ahead)
+  const minDate = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + 1,
+    0,
+    0,
+    0,
+    0
+  );
+  // 1 month ahead from today
+  const maxDate = new Date(
+    now.getFullYear(),
+    now.getMonth() + 1,
+    now.getDate(),
+    23,
+    59,
+    0,
+    0
+  );
+
+  return {
+    minMs: minDate.getTime(),
+    maxMs: maxDate.getTime(),
+    minInput: toLocalDatetimeInput(minDate.getTime()),
+    maxInput: toLocalDatetimeInput(maxDate.getTime()),
+  };
+}
+
 function getCaptainPath(uid: string): string {
   return `${RTDB_PATHS.rides}/captains/${uid}`;
+}
+
+async function notifyTelegramRideBooked(params: {
+  vehicleLabel: string;
+  pickupName: string;
+  dropName: string;
+  fare: number;
+  distanceKm: number;
+  departureTimestamp: number;
+  allowSharing: boolean;
+  riderName: string;
+  riderPhone: string;
+  riderEmail: string;
+  otp: string;
+}): Promise<void> {
+  const botToken = import.meta.env.TELEGRAM_BOT_TOKEN as string | undefined;
+  const chatId = import.meta.env.TELEGRAM_CHAT_ID as string | undefined;
+
+  if (!botToken || !chatId) {
+    console.warn(
+      'Telegram notification skipped: set VITE_TELEGRAM_BOT_TOKEN and VITE_TELEGRAM_CHAT_ID.'
+    );
+    return;
+  }
+
+  const formattedTime = new Date(params.departureTimestamp).toLocaleString('en-IN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+
+  const message = [
+    '🚕 *New Ride Reservation Request!*',
+    '',
+    `🚗 *Required:* ${params.vehicleLabel}`,
+    `📍 *Pickup:* ${params.pickupName}`,
+    `🎯 *Drop:* ${params.dropName}`,
+    `💰 *Fare Offer:* ${APP_CONFIG.currencySymbol}${params.fare} (Adjustable / Negotiable)`,
+    `📏 *Distance:* ${params.distanceKm} km`,
+    `🗓 *Scheduled For:* ${formattedTime}`,
+    `🤝 *Co-Rider Sharing:* ${params.allowSharing ? 'Enabled (±2h)' : 'Solo Ride'}`,
+    `🙋 *Rider:* ${params.riderName}`,
+    `📞 *Phone:* ${params.riderPhone}`,
+    `✉️ *Email:* ${params.riderEmail.toLowerCase()}`,
+    `🔑 *OTP:* \`${params.otp}\``,
+  ].join('\n');
+
+  try {
+    await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: message,
+        parse_mode: 'Markdown',
+      }),
+    });
+  } catch (err) {
+    console.error('Failed to send Telegram booking alert:', err);
+  }
 }
 
 export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   const isCaptainRole = user.role === 'captain';
   const [moduleTab, setModuleTab] = useState<'book' | 'coriders'>('book');
+
+  const scheduleBounds = useMemo(() => getScheduleBounds(), []);
 
   // Live RTDB state
   const [rides, setRides] = useState<RideRequest[]>([]);
@@ -91,8 +183,8 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   const [vehicleType, setVehicleType] = useState<VehicleTypeId>('auto');
   const [offerFareInput, setOfferFareInput] = useState<string>('');
   const [fareManuallyEdited, setFareManuallyEdited] = useState<boolean>(false);
-  const [departureInput, setDepartureInput] = useState<string>(() =>
-    toLocalDatetimeInput(Date.now())
+  const [departureInput, setDepartureInput] = useState<string>(
+    () => getScheduleBounds().minInput
   );
   const [allowSharing, setAllowSharing] = useState<boolean>(true);
   const [bookingBusy, setBookingBusy] = useState(false);
@@ -329,12 +421,28 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
       return;
     }
 
+    const bounds = getScheduleBounds();
+    const departureTimestamp = new Date(departureInput).getTime();
+    if (Number.isNaN(departureTimestamp)) {
+      setErrorMessage('Please select a valid departure date and time.');
+      return;
+    }
+    if (departureTimestamp < bounds.minMs) {
+      setErrorMessage('Rides can only be booked starting from tomorrow (at least 1 day ahead).');
+      return;
+    }
+    if (departureTimestamp > bounds.maxMs) {
+      setErrorMessage('Rides can only be reserved up to 1 month in advance.');
+      return;
+    }
+
     setBookingBusy(true);
     try {
       const now = Date.now();
-      const parsedDep = new Date(departureInput).getTime();
-      const departureTimestamp = Number.isNaN(parsedDep) ? now : parsedDep;
       const otp = generateFourDigitOtp();
+      const finalPickupName = customPickupCoords
+        ? `${pickupLocation.name} (GPS)`
+        : pickupLocation.name;
 
       const payload: Omit<RideRequest, 'id'> = {
         riderId: user.uid,
@@ -342,9 +450,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
         riderEmail: user.email,
         riderPhone: user.phone,
         pickupId,
-        pickupName: customPickupCoords
-          ? `${pickupLocation.name} (GPS)`
-          : pickupLocation.name,
+        pickupName: finalPickupName,
         pickupZone: pickupLocation.zone,
         pickupCoords: effectivePickupCoords,
         dropId,
@@ -369,6 +475,20 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
       };
 
       await pushNode(RTDB_PATHS.rides, payload);
+      void notifyTelegramRideBooked({
+        vehicleLabel: selectedVehicleConfig.label,
+        pickupName: finalPickupName,
+        dropName: dropLocation.name,
+        fare: riderOfferFare,
+        distanceKm,
+        departureTimestamp,
+        allowSharing,
+        riderName: user.name,
+        riderPhone: user.phone,
+        riderEmail: user.email,
+        otp,
+      });
+
       setFareManuallyEdited(false);
       setActionMessage(
         `Offer posted at ${APP_CONFIG.currencySymbol}${riderOfferFare}! Waiting for Captain bids · OTP: ${otp}`
@@ -686,7 +806,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
           <p className={eyebrow}>
             {isCaptainRole
               ? `${captainVehicleType.toUpperCase()} Ride Offers · Counter-Bidding · Live Map · 10% Fee Model`
-              : ''}
+              : 'Advance Booking · Tomorrow to +1 Month · Adjustable Fare'}
           </p>
           <h1 className="mt-1 font-display text-2xl font-bold text-white">
             {isCaptainRole
@@ -732,12 +852,11 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
       )}
 
       {!isCaptainRole && moduleTab === 'coriders' ? (
-        /* Dark overrides for CoRidersTab's light classes (stopgap until that file is themed) */
         <div className="space-y-3 [&_.bg-white]:bg-zinc-950/80 [&_.bg-slate-50]:bg-white/[0.03] [&_.bg-slate-100]:bg-white/[0.06] [&_.border-slate-200]:border-white/10 [&_.border-slate-100]:border-white/10 [&_.text-slate-900]:text-zinc-100 [&_.text-slate-700]:text-zinc-300 [&_.text-slate-600]:text-zinc-400 [&_.text-slate-500]:text-zinc-500 [&_input]:border-white/10 [&_input]:bg-black/60 [&_input]:text-zinc-100 [&_select]:border-white/10 [&_select]:bg-black/60 [&_select]:text-zinc-100">
           <CoRidersTab
             user={user}
             rides={rideRequestsOnly}
-            defaultTimeMs={new Date(departureInput).getTime() || Date.now()}
+            defaultTimeMs={new Date(departureInput).getTime() || scheduleBounds.minMs}
           />
         </div>
       ) : (
@@ -988,7 +1107,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                   <div className="space-y-2.5 rounded-2xl border border-sky-400/25 bg-sky-500/5 p-3.5">
                     <div className="flex items-center justify-between">
                       <label className="text-xs font-bold text-zinc-100">
-                        Your Fare Offer ({APP_CONFIG.currencySymbol})
+                        Your Fare Offer ({APP_CONFIG.currencySymbol} · Adjustable)
                       </label>
                       <span className="text-[11px] text-zinc-500 tabular-nums">
                         Est: {APP_CONFIG.currencySymbol}
@@ -1027,14 +1146,19 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
 
                   <div>
                     <label className={labelCls}>
-                      Departure Date & Time (Used for ±2h Co-Rider Matching)
+                      Departure Date & Time (Tomorrow to +1 Month)
                     </label>
                     <input
                       type="datetime-local"
+                      min={scheduleBounds.minInput}
+                      max={scheduleBounds.maxInput}
                       value={departureInput}
                       onChange={(e) => setDepartureInput(e.target.value)}
                       className={`mt-1.5 ${fieldCls}`}
                     />
+                    <p className="mt-1 text-[11px] text-zinc-500">
+                      Available window: starting tomorrow up to 1 month ahead.
+                    </p>
                   </div>
 
                   <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs font-medium text-zinc-300">
