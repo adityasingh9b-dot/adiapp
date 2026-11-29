@@ -347,10 +347,6 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               </span>
               <span>{user.phone}</span>
             </p>
-
-            <p className="mt-1.5 text-sm text-zinc-400">
-              Access campus shopping, dry cleaning, cab &amp; co-rider sharing, and 24×7 emergency support.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -453,14 +449,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="font-display text-base font-bold text-white sm:text-lg">
-                    Lost &amp; Found Trending
+                    Lost &amp; Found
                   </h2>
                   <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
                     Live Feed
                   </span>
                 </div>
                 <p className="text-xs text-zinc-400">
-                  Auto-sliding · Left swipe karke items dekhein ya tap karke contact karein
+                  Auto-sliding ON
                 </p>
               </div>
             </div>
@@ -497,10 +493,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           {filteredItems.length === 0 ? (
             <div className={`mt-4 flex flex-col items-center justify-center p-6 text-center ${insetCard}`}>
               <p className="text-sm font-semibold text-zinc-200">
-                Abhi koi {filterType === 'all' ? '' : `${filterType} `}post nahi hai
+                No {filterType === 'all' ? '' : `${filterType} `} found
               </p>
               <p className="mt-1 text-xs text-zinc-400">
-                Koi cheez kho gayi ya mili ho toh &ldquo;Post Item&rdquo; par tap karke photo aur number share karo.
+                If you Lost/Found something, then add it here!
               </p>
             </div>
           ) : (
