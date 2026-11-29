@@ -785,10 +785,10 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                 {activeRiderBids.length === 0 ? (
                   <div className={`p-6 text-center ${insetCard}`}>
                     <p className="text-sm font-semibold text-white">
-                      Abhi kisi driver ne bid nahi daala hai...
+                      Searching drivers...
                     </p>
                     <p className="mt-1 text-xs text-zinc-400">
-                      Drivers apna bid price bhejenge, lowest bid sabse upar dikhega.
+                      When drivers send their price, it'll show up here in sorted order.
                     </p>
                   </div>
                 ) : (
@@ -1097,12 +1097,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
               ) : (
                 <div className="space-y-3 border-t border-white/10 pt-4">
                   <p className="text-xs text-zinc-400">
-                    Complete karne par 10% commission (
-                    <strong className="text-white">
-                      {APP_CONFIG.currencySymbol}
-                      {Math.round(activeCaptainRide.fare * 0.1)}
-                    </strong>
-                    ) calculate hoga.
+                    
                   </p>
                   <button
                     type="button"
