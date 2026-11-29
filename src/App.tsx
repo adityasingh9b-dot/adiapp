@@ -1,4 +1,5 @@
-import {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
+import type {LucideIcon} from 'lucide-react';
 import {
   Ambulance,
   Car,
@@ -64,76 +65,213 @@ function writeCachedCaptainLock(uid: string, locked: boolean): void {
   }
 }
 
-const RogAppRgbStyles: React.FC = () => (
+// Google four-colour palette on black
+const ACCENT = {
+  home: '#e4e4e7',
+  store: '#FBBC05',
+  laundry: '#34A853',
+  cabs: '#4285F4',
+  sos: '#EA4335',
+  admin: '#e4e4e7',
+} as const;
+
+const AppRgbStyles: React.FC = () => (
   <style>{`
-    @keyframes rogAppBarFlow {
-      0% { background-position: 0% 50%; }
+    @keyframes rgbShellFlow {
+      0%, 100% { background-position: 0% 50%; }
       50% { background-position: 100% 50%; }
-      100% { background-position: 0% 50%; }
     }
-    @keyframes rogAppBlobA {
-      0%, 100% { transform: translate3d(0, 0, 0) scale(1); filter: hue-rotate(0deg); }
-      33% { transform: translate3d(34px, 24px, 0) scale(1.1); filter: hue-rotate(55deg); }
-      66% { transform: translate3d(-22px, 36px, 0) scale(0.95); filter: hue-rotate(-40deg); }
+    @keyframes rgbShellSpin { to { transform: rotate(360deg); } }
+    @keyframes rgbShellPulse {
+      0%, 100% { opacity: 0.5; }
+      50% { opacity: 0.85; }
     }
-    @keyframes rogAppBlobB {
-      0%, 100% { transform: translate3d(0, 0, 0) scale(1); filter: hue-rotate(0deg); }
-      33% { transform: translate3d(-32px, -24px, 0) scale(1.08); filter: hue-rotate(-55deg); }
-      66% { transform: translate3d(24px, -16px, 0) scale(0.96); filter: hue-rotate(45deg); }
+    @keyframes rgbShellDriftA {
+      0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+      50% { transform: translate3d(40px, 30px, 0) scale(1.12); }
     }
-    .rog-app-rgb-bar {
+    @keyframes rgbShellDriftB {
+      0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+      50% { transform: translate3d(-36px, -28px, 0) scale(0.95); }
+    }
+
+    .rgb-shell-bar {
+      height: 3px;
+      width: 100%;
       background: linear-gradient(90deg, #4285F4, #34A853, #FBBC05, #EA4335, #4285F4, #34A853);
       background-size: 300% 100%;
-      animation: rogAppBarFlow 6s ease-in-out infinite;
+      animation: rgbShellFlow 7s ease-in-out infinite;
     }
-    .rog-app-blob-a { animation: rogAppBlobA 11s ease-in-out infinite; }
-    .rog-app-blob-b { animation: rogAppBlobB 13s ease-in-out infinite; }
+    .rgb-shell-text {
+      background: linear-gradient(90deg, #4285F4, #34A853, #FBBC05, #EA4335, #4285F4, #34A853);
+      background-size: 300% 100%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      animation: rgbShellFlow 8s ease-in-out infinite;
+    }
+
+    /* Rotating RGB rim with glow */
+    .rgb-shell-rim { position: relative; isolation: isolate; border-radius: 1.5rem; }
+    .rgb-shell-clip {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      border-radius: inherit;
+      pointer-events: none;
+    }
+    .rgb-shell-clip::before {
+      content: "";
+      position: absolute;
+      inset: -60%;
+      background: conic-gradient(from 0deg, #4285F4, #34A853, #FBBC05, #EA4335, #4285F4);
+      animation: rgbShellSpin 9s linear infinite;
+    }
+    .rgb-shell-line { z-index: 0; }
+    .rgb-shell-glow {
+      position: absolute;
+      inset: -12px;
+      z-index: -1;
+      border-radius: inherit;
+      filter: blur(20px);
+      opacity: 0.6;
+      pointer-events: none;
+      animation: rgbShellPulse 6s ease-in-out infinite;
+    }
+    .rgb-shell-surface {
+      position: relative;
+      z-index: 1;
+      margin: 1px;
+      border-radius: calc(1.5rem - 1px);
+      background: #0a0a0c;
+    }
+
+    .rgb-shell-grid {
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+      background-size: 44px 44px;
+      -webkit-mask-image: radial-gradient(ellipse at top, #000 25%, transparent 75%);
+      mask-image: radial-gradient(ellipse at top, #000 25%, transparent 75%);
+    }
+    .rgb-shell-drift-a { animation: rgbShellDriftA 14s ease-in-out infinite; }
+    .rgb-shell-drift-b { animation: rgbShellDriftB 17s ease-in-out infinite; }
+
+    .rgb-shell-btn {
+      color: #fff;
+      border: 1.5px solid transparent;
+      background:
+        linear-gradient(#0b0b0d, #0b0b0d) padding-box,
+        linear-gradient(90deg, #4285F4, #34A853, #FBBC05, #EA4335, #4285F4, #34A853) border-box;
+      background-size: auto, 300% 100%;
+      animation: rgbShellFlow 6s ease-in-out infinite;
+      box-shadow: 0 8px 26px -8px rgba(66, 133, 244, 0.55), 0 8px 26px -8px rgba(52, 168, 83, 0.45);
+      transition: transform 0.2s ease, box-shadow 0.3s ease;
+      cursor: pointer;
+    }
+    .rgb-shell-btn:hover:not(:disabled) { transform: translateY(-1px); }
+    .rgb-shell-btn:disabled { cursor: not-allowed; }
+
     @media (prefers-reduced-motion: reduce) {
-      .rog-app-rgb-bar, .rog-app-blob-a, .rog-app-blob-b { animation: none; }
+      .rgb-shell-bar, .rgb-shell-text, .rgb-shell-clip::before, .rgb-shell-glow,
+      .rgb-shell-drift-a, .rgb-shell-drift-b, .rgb-shell-btn { animation: none; }
     }
   `}</style>
 );
 
 const QuadAccentBar: React.FC = () => (
-  <div className="rog-app-rgb-bar h-[3px] w-full" aria-hidden="true" />
+  <div className="rgb-shell-bar" aria-hidden="true" />
+);
+
+const RgbCard: React.FC<{
+  children: React.ReactNode;
+  className?: string;
+  surfaceClassName?: string;
+  glow?: boolean;
+}> = ({children, className = '', surfaceClassName = '', glow = true}) => (
+  <div className={`rgb-shell-rim ${className}`}>
+    {glow && (
+      <span className="rgb-shell-glow" aria-hidden="true">
+        <span className="rgb-shell-clip" />
+      </span>
+    )}
+    <span className="rgb-shell-clip rgb-shell-line" aria-hidden="true" />
+    <div className={`rgb-shell-surface ${surfaceClassName}`}>{children}</div>
+  </div>
 );
 
 const QuadGlowBackdrop: React.FC<{dark?: boolean}> = ({dark = false}) => (
   <div
     aria-hidden="true"
-    className={`pointer-events-none fixed inset-0 overflow-hidden ${
-      dark ? 'z-0 opacity-45' : 'z-0 opacity-60'
+    className={`pointer-events-none fixed inset-0 z-0 overflow-hidden ${
+      dark ? 'opacity-40' : 'opacity-70'
     }`}
   >
+    <div className="rgb-shell-grid absolute inset-0" />
     <div
-      className="rog-app-blob-a absolute -top-28 -left-24 h-80 w-80 rounded-full blur-3xl"
-      style={{
-        background:
-          'radial-gradient(circle, rgba(66,133,244,0.34) 0%, rgba(52,168,83,0.12) 65%, transparent 100%)',
-      }}
+      className="rgb-shell-drift-a absolute -left-32 -top-32 h-[28rem] w-[28rem] rounded-full blur-3xl"
+      style={{background: 'radial-gradient(circle, rgba(66,133,244,0.45), transparent 70%)'}}
     />
     <div
-      className="rog-app-blob-b absolute top-12 -right-24 h-80 w-80 rounded-full blur-3xl"
-      style={{
-        background:
-          'radial-gradient(circle, rgba(234,67,53,0.26) 0%, rgba(251,188,5,0.12) 65%, transparent 100%)',
-      }}
+      className="rgb-shell-drift-b absolute -right-32 top-20 h-[26rem] w-[26rem] rounded-full blur-3xl"
+      style={{background: 'radial-gradient(circle, rgba(234,67,53,0.32), transparent 70%)'}}
     />
     <div
-      className="rog-app-blob-b absolute bottom-16 left-1/4 h-80 w-80 rounded-full blur-3xl"
-      style={{
-        background:
-          'radial-gradient(circle, rgba(52,168,83,0.32) 0%, rgba(14,116,144,0.12) 65%, transparent 100%)',
-      }}
+      className="rgb-shell-drift-b absolute bottom-0 left-1/4 h-[24rem] w-[24rem] rounded-full blur-3xl"
+      style={{background: 'radial-gradient(circle, rgba(52,168,83,0.34), transparent 70%)'}}
     />
     <div
-      className="rog-app-blob-a absolute -bottom-24 right-1/5 h-80 w-80 rounded-full blur-3xl"
-      style={{
-        background:
-          'radial-gradient(circle, rgba(251,188,5,0.28) 0%, rgba(66,133,244,0.12) 65%, transparent 100%)',
-      }}
+      className="rgb-shell-drift-a absolute -bottom-32 right-1/4 h-[22rem] w-[22rem] rounded-full blur-3xl"
+      style={{background: 'radial-gradient(circle, rgba(251,188,5,0.26), transparent 70%)'}}
     />
   </div>
+);
+
+const NavButton: React.FC<{
+  active: boolean;
+  accent: string;
+  onClick: () => void;
+  children: React.ReactNode;
+}> = ({active, accent, onClick, children}) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className={`group relative shrink-0 whitespace-nowrap py-1 text-sm font-medium transition-colors cursor-pointer ${
+      active ? 'text-white' : 'text-zinc-400 hover:text-zinc-100'
+    }`}
+  >
+    {children}
+    <span
+      aria-hidden="true"
+      className={`absolute -bottom-1.5 left-0 h-[2px] w-full origin-left rounded-full transition-transform duration-300 ${
+        active ? 'scale-x-100' : 'scale-x-0 group-hover:scale-x-100'
+      }`}
+      style={{background: accent, boxShadow: `0 0 10px ${accent}`}}
+    />
+  </button>
+);
+
+const MobileNavButton: React.FC<{
+  active: boolean;
+  accent: string;
+  icon: LucideIcon;
+  label: string;
+  onClick: () => void;
+}> = ({active, accent, icon: Icon, label, onClick}) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className="relative flex cursor-pointer flex-col items-center justify-center gap-1 transition-colors"
+    style={{color: active ? accent : '#71717a'}}
+  >
+    <span
+      aria-hidden="true"
+      className="absolute top-0 h-[2px] w-8 rounded-full transition-opacity duration-300"
+      style={{background: accent, boxShadow: `0 0 12px ${accent}`, opacity: active ? 1 : 0}}
+    />
+    <Icon className="h-5 w-5" />
+    <span className="text-[10px] font-semibold tracking-wide">{label}</span>
+  </button>
 );
 
 export default function App() {
@@ -269,33 +407,28 @@ export default function App() {
 
   if (checkingSession) {
     return (
-      <div className="relative flex min-h-screen items-center justify-center bg-gradient-to-br from-[#eef6f2] via-[#f2f8fb] to-[#e9f3ee]">
-        <RogAppRgbStyles />
+      <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#050507] text-zinc-100">
+        <AppRgbStyles />
         <QuadGlowBackdrop />
-        <div
-          className="relative z-10 flex items-center gap-3 rounded-2xl border border-emerald-900/15 bg-white/95 px-5 py-3 backdrop-blur-md"
-          style={{
-            boxShadow:
-              '0 10px 30px -10px rgba(15, 118, 110, 0.25), 0 0 24px rgba(66, 133, 244, 0.16)',
-          }}
-        >
+        <RgbCard className="relative z-10 w-72" surfaceClassName="flex items-center gap-3 px-5 py-4">
           <img
             src="/icon.svg"
             alt={APP_CONFIG.appName}
-            className="h-7 w-7 rounded-lg ring-2 ring-emerald-500/30"
+            className="h-8 w-8 rounded-lg ring-1 ring-white/15"
           />
-          <span className="font-display text-sm font-bold text-slate-900">
+          <span className="font-display text-sm font-semibold text-zinc-100">
             Loading {APP_CONFIG.appName}...
           </span>
-        </div>
+          <span className="ml-auto h-4 w-4 animate-spin rounded-full border-2 border-white/15 border-t-emerald-400" />
+        </RgbCard>
       </div>
     );
   }
 
   if (!user) {
     return (
-      <div className="relative min-h-screen bg-black">
-        <RogAppRgbStyles />
+      <div className="relative min-h-screen bg-black text-zinc-100">
+        <AppRgbStyles />
         <div className="relative z-10">
           <AuthScreen
             onAuthenticated={(loggedInUser) => {
@@ -360,197 +493,143 @@ export default function App() {
   };
 
   return (
-    <div className="relative min-h-screen bg-gradient-to-br from-[#eef6f2] via-[#f2f8fb] to-[#e7f2ed] pb-24 md:pb-10">
-      <RogAppRgbStyles />
+    <div className="relative min-h-screen overflow-x-hidden bg-[#050507] pb-24 text-zinc-100 md:pb-10">
+      <AppRgbStyles />
       <QuadGlowBackdrop />
 
-      {/* Full-Screen 10% Commission Lock Screen for Drivers (Fail-Closed) */}
+      {/* Full-screen 10% commission lock for drivers (fail-closed) */}
       {isDriverCommissionLocked && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#071312]/95 p-4 text-white backdrop-blur-md">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 text-white backdrop-blur-md">
           <QuadGlowBackdrop dark />
-          <div
-            className="relative z-10 w-full max-w-md overflow-hidden rounded-3xl border border-emerald-400/25 bg-[#0c1d1c]/95 p-6 space-y-5 max-h-[92vh] overflow-y-auto"
-            style={{
-              boxShadow:
-                '0 0 40px rgba(52, 168, 83, 0.18), 0 0 60px rgba(66, 133, 244, 0.16), 0 25px 50px -12px rgba(0, 0, 0, 0.65)',
-            }}
-          >
-            <div className="-mx-6 -mt-6">
-              <QuadAccentBar />
-            </div>
-
-            <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">
-                10% Commission Lock · Admin Approval Required
-              </p>
-              <h2 className="mt-1 font-display text-2xl font-bold text-white">
-                Pay Commission to Unlock Rides
-              </h2>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-                {isVerifyingLockStatus
-                  ? 'Verifying commission status before unlocking rides...'
-                  : 'Scan the QR code below with any UPI app and enter the exact commission amount, then confirm payment for Admin CRM approval.'}
-              </p>
-            </div>
-
-            <div className="flex items-center justify-between rounded-2xl border border-sky-400/20 bg-[#081414] px-4 py-3.5">
-              <span className="text-xs font-semibold text-sky-200/80">
-                10% Commission Due
-              </span>
-              <span className="font-mono text-2xl font-bold text-emerald-300 tabular-nums">
-                {isVerifyingLockStatus
-                  ? '...'
-                  : `${APP_CONFIG.currencySymbol}${commissionAmount}`}
-              </span>
-            </div>
-
-            <div
-              className="flex flex-col items-center rounded-2xl border border-emerald-500/25 bg-white p-4 text-slate-900 space-y-2.5"
-              style={{
-                boxShadow:
-                  '0 0 28px rgba(52, 168, 83, 0.22), 0 0 28px rgba(66, 133, 244, 0.18)',
-              }}
-            >
-              <img
-                src={COMMISSION_QR_PATH}
-                alt="Commission Payment QR Code"
-                className="h-52 w-52 rounded-xl object-contain"
-              />
-              <p className="text-center font-mono text-xs font-semibold text-slate-700 break-all">
-                UPI ID: {COMMISSION_UPI_ID}
-              </p>
-              <p className="text-center text-[11px] text-slate-500">
-                Pay{' '}
-                <strong>
-                  {isVerifyingLockStatus
-                    ? 'pending commission'
-                    : `${APP_CONFIG.currencySymbol}${commissionAmount}`}
-                </strong>{' '}
-                via GPay / PhonePe / Paytm / BHIM
-              </p>
-            </div>
-
-            {captainProfile?.commissionStatus === 'pending_admin_approval' ? (
-              <div className="rounded-2xl border border-sky-400/35 bg-sky-950/60 px-4 py-3 text-xs font-medium text-sky-200">
-                Payment submitted ({captainProfile.commissionPaymentRef || 'QR'}). Waiting for Admin CRM approval to unlock new rides.
+          <div className="relative z-10 w-full max-w-md">
+            <RgbCard surfaceClassName="max-h-[92vh] space-y-5 overflow-y-auto p-6">
+              <div className="-mx-6 -mt-6 overflow-hidden rounded-t-[1.4rem]">
+                <QuadAccentBar />
               </div>
-            ) : (
-              <button
-                type="button"
-                disabled={submittingCommission || isVerifyingLockStatus}
-                onClick={handleMarkPaymentSubmitted}
-                className="flex h-12 w-full items-center justify-center rounded-xl bg-gradient-to-r from-emerald-600 to-sky-600 px-5 text-sm font-bold text-white transition hover:from-emerald-500 hover:to-sky-500 disabled:opacity-60 cursor-pointer"
-                style={{
-                  boxShadow:
-                    '0 0 24px rgba(52, 168, 83, 0.35), 0 0 24px rgba(66, 133, 244, 0.25)',
-                }}
-              >
-                {isVerifyingLockStatus
-                  ? 'Checking Lock Status...'
-                  : submittingCommission
-                    ? 'Submitting...'
-                    : `I Have Paid ${APP_CONFIG.currencySymbol}${commissionAmount}`}
-              </button>
-            )}
+
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-emerald-300">
+                  10% Commission Lock · Admin Approval Required
+                </p>
+                <h2 className="font-display mt-1.5 text-2xl font-bold text-white">
+                  Pay Commission to Unlock Rides
+                </h2>
+                <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+                  {isVerifyingLockStatus
+                    ? 'Verifying commission status before unlocking rides...'
+                    : 'Scan the QR code below with any UPI app and enter the exact commission amount, then confirm payment for Admin CRM approval.'}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3.5">
+                <span className="text-xs font-semibold text-zinc-400">
+                  10% Commission Due
+                </span>
+                <span className="rgb-shell-text font-mono text-2xl font-bold tabular-nums">
+                  {isVerifyingLockStatus
+                    ? '...'
+                    : `${APP_CONFIG.currencySymbol}${commissionAmount}`}
+                </span>
+              </div>
+
+              {/* QR stays white so UPI scanners can read it */}
+              <div className="flex flex-col items-center space-y-2.5 rounded-2xl bg-white p-4 text-slate-900 shadow-[0_0_36px_rgba(66,133,244,0.28)]">
+                <img
+                  src={COMMISSION_QR_PATH}
+                  alt="Commission Payment QR Code"
+                  className="h-52 w-52 rounded-xl object-contain"
+                />
+                <p className="break-all text-center font-mono text-xs font-semibold text-slate-700">
+                  UPI ID: {COMMISSION_UPI_ID}
+                </p>
+                <p className="text-center text-[11px] text-slate-500">
+                  Pay{' '}
+                  <strong>
+                    {isVerifyingLockStatus
+                      ? 'pending commission'
+                      : `${APP_CONFIG.currencySymbol}${commissionAmount}`}
+                  </strong>{' '}
+                  via GPay / PhonePe / Paytm / BHIM
+                </p>
+              </div>
+
+              {captainProfile?.commissionStatus === 'pending_admin_approval' ? (
+                <div className="rounded-2xl border border-sky-400/30 bg-sky-500/10 px-4 py-3 text-xs font-medium text-sky-200">
+                  Payment submitted ({captainProfile.commissionPaymentRef || 'QR'}). Waiting for Admin CRM approval to unlock new rides.
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={submittingCommission || isVerifyingLockStatus}
+                  onClick={handleMarkPaymentSubmitted}
+                  className="rgb-shell-btn flex h-12 w-full items-center justify-center rounded-xl px-5 text-sm font-bold disabled:opacity-60"
+                >
+                  {isVerifyingLockStatus
+                    ? 'Checking Lock Status...'
+                    : submittingCommission
+                      ? 'Submitting...'
+                      : `I Have Paid ${APP_CONFIG.currencySymbol}${commissionAmount}`}
+                </button>
+              )}
+            </RgbCard>
           </div>
         </div>
       )}
 
-      {/* Sticky Top Bar (Single-Row, 3-Zone, Earth Green + Blue + Moving RGB Glow) */}
+      {/* Sticky top bar */}
       <header
-        className="sticky top-0 z-30 border-b border-emerald-900/10 bg-white/88 backdrop-blur-md"
-        style={{
-          boxShadow:
-            '0 4px 24px -6px rgba(16, 185, 129, 0.16), 0 4px 24px -6px rgba(66, 133, 244, 0.16)',
-        }}
+        className="sticky top-0 z-30 border-b border-white/10 bg-black/70 backdrop-blur-xl"
+        style={{boxShadow: '0 12px 40px -22px rgba(66, 133, 244, 0.55)'}}
       >
         <QuadAccentBar />
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-6 px-4 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-6 px-4 sm:px-6">
           <button
             type="button"
             onClick={() => setActiveView('home')}
-            className="flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex shrink-0 cursor-pointer items-center gap-3 whitespace-nowrap"
           >
             <img
               src="/icon.svg"
               alt={APP_CONFIG.appName}
-              className="h-8 w-8 rounded-lg ring-2 ring-emerald-500/25"
-              style={{
-                boxShadow: '0 0 14px rgba(52, 168, 83, 0.25)',
-              }}
+              className="h-8 w-8 rounded-lg ring-1 ring-white/15"
+              style={{boxShadow: '0 0 14px rgba(52, 168, 83, 0.35)'}}
             />
-            <span className="font-display text-lg font-bold tracking-tight bg-gradient-to-r from-emerald-800 via-teal-700 to-sky-700 bg-clip-text text-transparent">
+            <span className="rgb-shell-text font-display text-lg font-bold tracking-tight">
               {APP_CONFIG.appName}
             </span>
           </button>
 
           {!isCaptainUser && (
-            <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
-              <button
-                type="button"
-                onClick={() => setActiveView('home')}
-                className={`whitespace-nowrap shrink-0 transition hover:text-emerald-800 cursor-pointer ${
-                  activeView === 'home' ? 'font-bold text-emerald-700' : ''
-                }`}
-              >
+            <nav className="hidden items-center gap-7 md:flex">
+              <NavButton active={activeView === 'home'} accent={ACCENT.home} onClick={() => setActiveView('home')}>
                 Home
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveView('store')}
-                className={`whitespace-nowrap shrink-0 transition hover:text-sky-800 cursor-pointer ${
-                  activeView === 'store' ? 'font-bold text-sky-700' : ''
-                }`}
-              >
+              </NavButton>
+              <NavButton active={activeView === 'store'} accent={ACCENT.store} onClick={() => setActiveView('store')}>
                 Store
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveView('laundry')}
-                className={`whitespace-nowrap shrink-0 transition hover:text-emerald-800 cursor-pointer ${
-                  activeView === 'laundry' ? 'font-bold text-emerald-700' : ''
-                }`}
-              >
+              </NavButton>
+              <NavButton active={activeView === 'laundry'} accent={ACCENT.laundry} onClick={() => setActiveView('laundry')}>
                 Laundry
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveView('cabs')}
-                className={`whitespace-nowrap shrink-0 transition hover:text-sky-800 cursor-pointer ${
-                  activeView === 'cabs' ? 'font-bold text-sky-700' : ''
-                }`}
-              >
+              </NavButton>
+              <NavButton active={activeView === 'cabs'} accent={ACCENT.cabs} onClick={() => setActiveView('cabs')}>
                 Cabs
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveView('ambulance')}
-                className={`whitespace-nowrap shrink-0 transition hover:text-red-700 cursor-pointer ${
-                  activeView === 'ambulance' ? 'font-bold text-red-700' : ''
-                }`}
-              >
+              </NavButton>
+              <NavButton active={activeView === 'ambulance'} accent={ACCENT.sos} onClick={() => setActiveView('ambulance')}>
                 SOS
-              </button>
+              </NavButton>
               {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => setActiveView('admin')}
-                  className={`whitespace-nowrap shrink-0 transition hover:text-emerald-800 cursor-pointer ${
-                    activeView === 'admin' ? 'font-bold text-emerald-700' : ''
-                  }`}
-                >
+                <NavButton active={activeView === 'admin'} accent={ACCENT.admin} onClick={() => setActiveView('admin')}>
                   Admin CRM
-                </button>
+                </NavButton>
               )}
             </nav>
           )}
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex shrink-0 items-center gap-2">
             <PWAInstallButton compact />
             <button
               type="button"
               onClick={handleSignOut}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-emerald-900/15 bg-white/90 px-3 text-xs font-semibold text-slate-700 hover:border-emerald-500/40 hover:bg-emerald-50/60 whitespace-nowrap cursor-pointer"
+              className="inline-flex h-10 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/5 px-3 text-xs font-semibold text-zinc-200 transition hover:border-white/20 hover:bg-white/10"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Sign Out</span>
@@ -559,30 +638,24 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content Container */}
       <main className="relative z-10 mx-auto max-w-6xl px-4 py-6 sm:px-6">
         {pushBanner && (
-          <div
-            className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-gradient-to-r from-emerald-50/95 via-sky-50/95 to-amber-50/70 px-4 py-3 text-xs text-slate-900 backdrop-blur-sm"
-            style={{
-              boxShadow: '0 0 24px rgba(52, 168, 83, 0.14)',
-            }}
-          >
+          <RgbCard glow={false} className="mb-4" surfaceClassName="flex items-center justify-between gap-3 px-4 py-3">
             <div className="flex items-center gap-2.5">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
               <div>
-                <p className="font-bold">{pushBanner.title}</p>
-                <p className="text-slate-700">{pushBanner.body}</p>
+                <p className="text-xs font-bold text-white">{pushBanner.title}</p>
+                <p className="text-xs text-zinc-400">{pushBanner.body}</p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setPushBanner(null)}
-              className="rounded-lg px-2 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100/80 cursor-pointer"
+              className="cursor-pointer rounded-lg px-2 py-1 text-xs font-semibold text-emerald-300 hover:bg-white/5"
             >
               Dismiss
             </button>
-          </div>
+          </RgbCard>
         )}
 
         {effectiveView === 'home' && (
@@ -605,78 +678,26 @@ export default function App() {
         {effectiveView === 'admin' && isAdmin && <AdminCRM />}
       </main>
 
-      {/* Embedded Full-Screen E-Commerce Store View */}
       {effectiveView === 'store' && !isCaptainUser && (
         <StoreWebView onBack={() => setActiveView('home')} />
       )}
 
-      {/* Mobile Bottom Thumb-Zone Navigation Bar (Hidden for Captain) */}
+      {/* Mobile bottom navigation (hidden for captain) */}
       {!isCaptainUser && (
         <nav
           aria-label="Mobile Navigation"
-          className={`fixed bottom-0 left-0 right-0 z-30 border-t border-emerald-900/10 bg-white/92 backdrop-blur-md md:hidden ${
+          className={`fixed bottom-0 left-0 right-0 z-30 h-16 border-t border-white/10 bg-black/85 pb-safe backdrop-blur-xl md:hidden ${
             isAdmin ? 'grid grid-cols-5' : 'grid grid-cols-4'
-          } h-16 pb-safe`}
-          style={{
-            boxShadow:
-              '0 -6px 26px -6px rgba(52, 168, 83, 0.16), 0 -6px 26px -6px rgba(66, 133, 244, 0.14)',
-          }}
+          }`}
+          style={{boxShadow: '0 -10px 30px -12px rgba(66, 133, 244, 0.35)'}}
         >
-          <button
-            type="button"
-            onClick={() => setActiveView('home')}
-            className={`flex flex-col items-center justify-center gap-1 cursor-pointer ${
-              activeView === 'home' ? 'text-emerald-700' : 'text-slate-500'
-            }`}
-          >
-            <Home className="h-5 w-5" />
-            <span className="text-[10px] font-semibold">Home</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveView('laundry')}
-            className={`flex flex-col items-center justify-center gap-1 cursor-pointer ${
-              activeView === 'laundry' ? 'text-emerald-700' : 'text-slate-500'
-            }`}
-          >
-            <Shirt className="h-5 w-5" />
-            <span className="text-[10px] font-semibold">Laundry</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveView('cabs')}
-            className={`flex flex-col items-center justify-center gap-1 cursor-pointer ${
-              activeView === 'cabs' ? 'text-sky-700' : 'text-slate-500'
-            }`}
-          >
-            <Car className="h-5 w-5" />
-            <span className="text-[10px] font-semibold">Cabs</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveView('ambulance')}
-            className={`flex flex-col items-center justify-center gap-1 cursor-pointer ${
-              activeView === 'ambulance' ? 'text-red-600' : 'text-slate-500'
-            }`}
-          >
-            <Ambulance className="h-5 w-5" />
-            <span className="text-[10px] font-semibold">SOS</span>
-          </button>
-
+          <span aria-hidden="true" className="rgb-shell-bar pointer-events-none absolute inset-x-0 -top-px" />
+          <MobileNavButton active={activeView === 'home'} accent={ACCENT.home} icon={Home} label="Home" onClick={() => setActiveView('home')} />
+          <MobileNavButton active={activeView === 'laundry'} accent={ACCENT.laundry} icon={Shirt} label="Laundry" onClick={() => setActiveView('laundry')} />
+          <MobileNavButton active={activeView === 'cabs'} accent={ACCENT.cabs} icon={Car} label="Cabs" onClick={() => setActiveView('cabs')} />
+          <MobileNavButton active={activeView === 'ambulance'} accent={ACCENT.sos} icon={Ambulance} label="SOS" onClick={() => setActiveView('ambulance')} />
           {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setActiveView('admin')}
-              className={`flex flex-col items-center justify-center gap-1 cursor-pointer ${
-                activeView === 'admin' ? 'text-emerald-700' : 'text-slate-500'
-              }`}
-            >
-              <ShieldCheck className="h-5 w-5" />
-              <span className="text-[10px] font-semibold">Admin</span>
-            </button>
+            <MobileNavButton active={activeView === 'admin'} accent={ACCENT.admin} icon={ShieldCheck} label="Admin" onClick={() => setActiveView('admin')} />
           )}
         </nav>
       )}
