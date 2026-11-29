@@ -271,7 +271,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({onAuthenticated}) => {
                   <span className="h-2 w-2 rounded-full bg-[#34A853] animate-pulse [animation-delay:900ms]" />
                 </span>
                 <p className="text-xs font-semibold tracking-wide text-emerald-200">
-                  {APP_CONFIG.campusName} · {APP_CONFIG.campusSubtitle}
+                  AdiAPP · IITRPR SuperApp
                 </p>
               </div>
 
