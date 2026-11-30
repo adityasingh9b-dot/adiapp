@@ -62,6 +62,7 @@ interface CaptainRtdbRecord extends CaptainProfile {
 }
 
 const ROOT_CAPTAINS_PATH = 'captains';
+const PUBLIC_COMMISSION_QR_PATH = '/qr.jpeg';
 
 const RGB_FLASH_STYLES = `
 @keyframes rgbFlashGlow {
@@ -197,7 +198,7 @@ function getCaptainPath(uid: string): string {
   return `${ROOT_CAPTAINS_PATH}/${uid}`;
 }
 
-function getCommissionQrSrc(amount: number, captainId: string): string {
+function getCommissionQrSrc(): string {
   const cfg = APP_CONFIG as unknown as Record<string, unknown>;
   const customQr =
     typeof cfg.commissionQrUrl === 'string'
@@ -208,28 +209,7 @@ function getCommissionQrSrc(amount: number, captainId: string): string {
       ? cfg.qrCodeUrl
       : '';
 
-  if (customQr.trim()) {
-    return customQr.trim();
-  }
-
-  const upiId =
-    typeof cfg.commissionUpiId === 'string' && cfg.commissionUpiId.trim()
-      ? cfg.commissionUpiId.trim()
-      : 'commission@upi';
-  const payeeName =
-    typeof cfg.appName === 'string' && cfg.appName.trim()
-      ? cfg.appName.trim()
-      : 'Commission Payment';
-
-  const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(
-    payeeName
-  )}&am=${encodeURIComponent(String(amount))}&cu=INR&tn=${encodeURIComponent(
-    `Commission-${captainId}`
-  )}`;
-
-  return `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=10&data=${encodeURIComponent(
-    upiUri
-  )}`;
+  return customQr.trim() || PUBLIC_COMMISSION_QR_PATH;
 }
 
 async function notifyTelegramRideBooked(params: {
@@ -909,10 +889,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   );
 
   const pendingAmount = captainProfile?.pendingCommission || 0;
-  const qrSrc = useMemo(
-    () => getCommissionQrSrc(pendingAmount, user.uid),
-    [pendingAmount, user.uid]
-  );
+  const qrSrc = useMemo(() => getCommissionQrSrc(), []);
 
   return (
     <div className="space-y-4 [color-scheme:dark]">
@@ -1307,18 +1284,18 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                       src={qrSrc}
                       alt="Commission Payment QR Code"
                       onError={() => setQrImageError(true)}
-                      className="h-48 w-48 object-contain"
+                      className="h-52 w-52 object-contain"
                     />
                   </div>
                 ) : (
-                  <div className="flex h-48 w-48 flex-col items-center justify-center rounded-2xl border border-dashed border-white/25 bg-black/60 p-4 text-center">
+                  <div className="flex h-52 w-52 flex-col items-center justify-center rounded-2xl border border-dashed border-white/25 bg-black/60 p-4 text-center">
                     <QrCode className="h-12 w-12 text-sky-300" />
                     <p className="mt-2 text-xs font-semibold text-white">
                       {APP_CONFIG.currencySymbol}
                       {pendingAmount}
                     </p>
                     <p className="mt-1 text-[11px] text-zinc-400">
-                      Set QR URL in appConfig if needed
+                      Check public/qr.jpeg
                     </p>
                   </div>
                 )}
