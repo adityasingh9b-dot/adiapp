@@ -1373,14 +1373,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                 </div>
               ) : (
                 <div className="space-y-3 border-t border-white/10 pt-4">
-                  <p className="text-xs text-zinc-400">
-                    Completing calculates a 10% commission (
-                    <strong className="text-white">
-                      {APP_CONFIG.currencySymbol}
-                      {Math.round(activeCaptainRide.fare * 0.1)}
-                    </strong>
-                    ).
-                  </p>
+                  
                   <button
                     type="button"
                     disabled={captainBusy}
@@ -1444,7 +1437,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                           {(ride.offeredFare || 0) > 0 && (
                             <div className="rounded-lg border border-sky-400/30 bg-sky-400/10 px-2.5 py-1 text-right shrink-0">
                               <span className="block text-[10px] font-semibold uppercase tracking-wider text-sky-300">
-                                Rider Expected
+                        Price Requested:
                               </span>
                               <span className="font-mono text-sm font-bold text-white tabular-nums">
                                 {APP_CONFIG.currencySymbol}

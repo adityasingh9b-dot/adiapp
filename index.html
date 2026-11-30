@@ -17,6 +17,7 @@
     <meta name="twitter:card" content="summary_large_image" />
 
     <!-- PWA & Mobile Home Screen Meta Tags -->
+    <link rel="manifest" href="/manifest.json" />
     <meta name="theme-color" content="#0F172A" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -32,9 +33,204 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
       rel="stylesheet"
     />
+
+    <style>
+      @keyframes adiRgbCycle {
+        0% {
+          filter: hue-rotate(0deg);
+        }
+        100% {
+          filter: hue-rotate(360deg);
+        }
+      }
+
+      @keyframes adiRgbBorderGlow {
+        0%,
+        100% {
+          box-shadow:
+            0 20px 50px rgba(0, 0, 0, 0.9),
+            0 0 24px rgba(56, 189, 248, 0.45),
+            0 0 42px rgba(168, 85, 247, 0.25);
+        }
+        50% {
+          box-shadow:
+            0 20px 50px rgba(0, 0, 0, 0.9),
+            0 0 26px rgba(52, 211, 153, 0.45),
+            0 0 44px rgba(244, 63, 94, 0.28);
+        }
+      }
+
+      #adi-install-banner {
+        position: fixed;
+        bottom: 20px;
+        left: 16px;
+        right: 16px;
+        max-width: 480px;
+        margin: 0 auto;
+        padding: 2px;
+        border-radius: 25px;
+        background: linear-gradient(120deg, #38bdf8, #a855f7, #f43f5e, #34d399, #38bdf8);
+        background-size: 300% 300%;
+        animation: adiRgbBorderGlow 3s ease-in-out infinite;
+        display: none;
+        z-index: 99999;
+        font-family: 'Plus Jakarta Sans', 'DM Sans', system-ui, -apple-system, sans-serif;
+      }
+
+      #adi-install-banner.is-visible {
+        display: block;
+      }
+
+      .adi-install-card {
+        background: linear-gradient(145deg, rgba(15, 23, 42, 0.97), rgba(9, 9, 11, 0.98));
+        border-radius: 23px;
+        padding: 18px 20px;
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+      }
+
+      .adi-install-badge {
+        width: 48px;
+        height: 48px;
+        border-radius: 14px;
+        background: rgba(15, 23, 42, 0.9);
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        box-shadow: 0 0 18px rgba(56, 189, 248, 0.28);
+      }
+
+      .adi-install-badge-text {
+        background: linear-gradient(90deg, #38bdf8, #a855f7, #34d399);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        font-weight: 900;
+        font-size: 1.05rem;
+        letter-spacing: -0.03em;
+      }
+
+      .adi-install-btn {
+        position: relative;
+        width: 100%;
+        padding: 13px 16px;
+        border-radius: 14px;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        background: linear-gradient(90deg, #0284c7, #7c3aed, #db2777, #059669);
+        background-size: 260% 100%;
+        color: #ffffff;
+        font-size: 0.88rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        cursor: pointer;
+        box-shadow: 0 8px 24px rgba(124, 58, 237, 0.35);
+        transition: transform 0.15s ease, filter 0.2s ease;
+        animation: adiRgbCycle 6s linear infinite;
+      }
+
+      .adi-install-btn:hover {
+        filter: brightness(1.14);
+        transform: translateY(-1px);
+      }
+
+      .adi-install-btn:active {
+        transform: translateY(0);
+      }
+
+      .adi-close-btn {
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        color: #a1a1aa;
+        width: 32px;
+        height: 32px;
+        border-radius: 9999px;
+        font-size: 1.25rem;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        line-height: 1;
+        transition: background 0.15s ease, color 0.15s ease;
+      }
+
+      .adi-close-btn:hover {
+        background: rgba(255, 255, 255, 0.12);
+        color: #ffffff;
+      }
+    </style>
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased selection:bg-blue-600 selection:text-white">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+
+    <div id="adi-install-banner" role="dialog" aria-label="Install AdiAPP">
+      <div class="adi-install-card">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;">
+          <div style="display: flex; align-items: center; gap: 14px;">
+            <div class="adi-install-badge">
+              <span class="adi-install-badge-text">AP</span>
+            </div>
+            <div>
+              <h4 style="margin: 0; color: #ffffff; font-size: 1.02rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;">
+                Install AdiAPP
+              </h4>
+              <p style="margin: 2px 0 0 0; color: #94a3b8; font-size: 0.78rem;">
+                Quick access for IIT Ropar campus rides &amp; essentials
+              </p>
+            </div>
+          </div>
+          <button id="adi-btn-close-banner" type="button" class="adi-close-btn" aria-label="Close install banner">
+            &times;
+          </button>
+        </div>
+        <button id="adi-btn-install" type="button" class="adi-install-btn">
+          Install App
+        </button>
+      </div>
+    </div>
+
+    <script>
+      (() => {
+        let deferredPrompt = null;
+        const installBanner = document.getElementById('adi-install-banner');
+        const btnInstall = document.getElementById('adi-btn-install');
+        const btnCloseBanner = document.getElementById('adi-btn-close-banner');
+
+        window.addEventListener('beforeinstallprompt', (e) => {
+          e.preventDefault();
+          deferredPrompt = e;
+
+          setTimeout(() => {
+            if (installBanner && deferredPrompt) {
+              installBanner.classList.add('is-visible');
+            }
+          }, 1500);
+        });
+
+        btnInstall?.addEventListener('click', async () => {
+          if (!deferredPrompt) return;
+
+          installBanner?.classList.remove('is-visible');
+          deferredPrompt.prompt();
+
+          const { outcome } = await deferredPrompt.userChoice;
+          if (outcome === 'accepted') {
+            console.log('AdiAPP installed successfully!');
+          }
+          deferredPrompt = null;
+        });
+
+        btnCloseBanner?.addEventListener('click', () => {
+          installBanner?.classList.remove('is-visible');
+        });
+
+        window.addEventListener('appinstalled', () => {
+          installBanner?.classList.remove('is-visible');
+          deferredPrompt = null;
+        });
+      })();
+    </script>
   </body>
 </html>
