@@ -115,17 +115,18 @@ async function syncCategoryItemsUnderLaundry(
 }
 
 function buildWashKiyaCopyText(order: ExtendedLaundryOrder): string {
-  const itemCount = order.items.reduce((sum, i) => sum + i.quantity, 0);
+  const itemsList = Array.isArray(order.items) ? order.items : [];
+  const itemCount = itemsList.reduce((sum, i) => sum + (i.quantity || 0), 0);
   const advanceAmt = order.advanceAmount ?? itemCount * 10;
   const remainingTotal = Math.max(0, (order.totalAmount || 0) - advanceAmt);
-  const itemsLine = order.items
+  const itemsLine = itemsList
     .map((i) => `${i.quantity}x ${i.name} (${i.category})`)
     .join(', ');
 
   return [
-    `Customer Name: ${order.userName}`,
-    `Phone: ${order.userPhone}`,
-    `IIT Ropar, Hostel: ${order.hostel}`,
+    `Customer Name: ${order.userName || ''}`,
+    `Phone: ${order.userPhone || ''}`,
+    `IIT Ropar, Hostel: ${order.hostel || ''}`,
     `Items: ${itemsLine}`,
     `Total: ${APP_CONFIG.currencySymbol}${remainingTotal}`,
     `Note: ${order.notes || ''}`,
@@ -180,31 +181,45 @@ export const AdminCRM: React.FC = () => {
     const unsubOrders = subscribeNode<Record<string, ExtendedLaundryOrder>>(
       RTDB_PATHS.laundryOrders,
       (data) =>
-        setOrders(recordMapToArray(data).sort((a, b) => b.createdAt - a.createdAt))
+        setOrders(
+          recordMapToArray(data).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+        )
     );
 
     const unsubCaptains = subscribeNode<Record<string, ExtendedCaptain>>(
       getCaptainsRtdbPath(),
       (data) => {
-        if (!data) {
+        if (!data || typeof data !== 'object') {
           setCaptains([]);
           return;
         }
-        setCaptains(Object.values(data).filter(Boolean));
+        const normalized = recordMapToArray(data)
+          .filter((cap) => cap && typeof cap === 'object')
+          .map((cap) => ({
+            ...cap,
+            captainId: cap.captainId || cap.id,
+            name: cap.name || 'Driver',
+            phone: cap.phone || '',
+            vehicleType: (cap.vehicleType || 'auto') as VehicleTypeId,
+            vehicleNumber: cap.vehicleNumber || '—',
+          }));
+        setCaptains(normalized);
       }
     );
 
     const unsubRides = subscribeNode<Record<string, RideRequest>>(
       RTDB_PATHS.rides,
       (data) =>
-        setRides(recordMapToArray(data).sort((a, b) => b.createdAt - a.createdAt))
+        setRides(
+          recordMapToArray(data).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+        )
     );
 
     const unsubSos = subscribeNode<Record<string, AmbulanceRequest>>(
       RTDB_PATHS.ambulanceRequests,
       (data) =>
         setSosRequests(
-          recordMapToArray(data).sort((a, b) => b.createdAt - a.createdAt)
+          recordMapToArray(data).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
         )
     );
 
@@ -441,18 +456,22 @@ export const AdminCRM: React.FC = () => {
   };
 
   const handleDeleteDriver = async (captain: ExtendedCaptain) => {
-    await deleteDriverAccount(captain.captainId);
+    const capId = captain.captainId || captain.id;
+    if (!capId) return;
+    await deleteDriverAccount(capId);
     setFeedback(`Deleted driver account: ${captain.name} (${captain.phone}).`);
   };
 
   const handleUnlockCaptain = async (captain: ExtendedCaptain) => {
-    await patchNode(`${getCaptainsRtdbPath()}/${captain.captainId}`, {
+    const capId = captain.captainId || captain.id;
+    if (!capId) return;
+    await patchNode(`${getCaptainsRtdbPath()}/${capId}`, {
       pendingCommission: 0,
       canAcceptRides: true,
       commissionStatus: 'clear',
       lastUpdated: Date.now(),
     });
-    await patchNode(`${RTDB_PATHS.users}/${captain.captainId}`, {
+    await patchNode(`${RTDB_PATHS.users}/${capId}`, {
       pendingCommission: 0,
       canAcceptRides: true,
       commissionStatus: 'clear',
@@ -466,12 +485,14 @@ export const AdminCRM: React.FC = () => {
     captain: ExtendedCaptain,
     lockAccount: boolean
   ) => {
-    await patchNode(`${getCaptainsRtdbPath()}/${captain.captainId}`, {
+    const capId = captain.captainId || captain.id;
+    if (!capId) return;
+    await patchNode(`${getCaptainsRtdbPath()}/${capId}`, {
       canAcceptRides: !lockAccount,
       commissionStatus: lockAccount ? 'locked_unpaid' : 'clear',
       lastUpdated: Date.now(),
     });
-    await patchNode(`${RTDB_PATHS.users}/${captain.captainId}`, {
+    await patchNode(`${RTDB_PATHS.users}/${capId}`, {
       canAcceptRides: !lockAccount,
       commissionStatus: lockAccount ? 'locked_unpaid' : 'clear',
     });
@@ -803,7 +824,8 @@ export const AdminCRM: React.FC = () => {
             </div>
           ) : (
             orders.map((order) => {
-              const itemCount = order.items.reduce((sum, i) => sum + i.quantity, 0);
+              const itemsList = Array.isArray(order.items) ? order.items : [];
+              const itemCount = itemsList.reduce((sum, i) => sum + (i.quantity || 0), 0);
               const advAmt = order.advanceAmount ?? itemCount * 10;
               const isApproved = order.paymentStatus === 'approved';
               const isPendingApproval =
@@ -824,7 +846,7 @@ export const AdminCRM: React.FC = () => {
                         {order.hostel}
                       </h3>
                       <p className="mt-0.5 text-xs text-slate-600">
-                        {order.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}
+                        {itemsList.map((i) => `${i.quantity}× ${i.name}`).join(', ')}
                       </p>
                       {order.notes && (
                         <p className="mt-0.5 text-xs text-slate-500">Note: {order.notes}</p>
@@ -1025,7 +1047,9 @@ export const AdminCRM: React.FC = () => {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  {captains.map((cap) => {
+                  {captains.map((cap, idx) => {
+                    const capId = cap.captainId || cap.id || `cap_${idx}`;
+                    const vehicleLabel = String(cap.vehicleType || 'auto').toUpperCase();
                     const locked =
                       !cap.canAcceptRides ||
                       (cap.pendingCommission || 0) > 0 ||
@@ -1035,19 +1059,19 @@ export const AdminCRM: React.FC = () => {
 
                     return (
                       <div
-                        key={cap.captainId}
+                        key={capId}
                         className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div>
                             <p className="text-xs text-slate-500">
-                              {cap.vehicleType.toUpperCase()} · {cap.vehicleNumber}
+                              {vehicleLabel} · {cap.vehicleNumber || '—'}
                             </p>
                             <h3 className="mt-0.5 font-display text-base font-bold text-slate-900">
-                              {cap.name}
+                              {cap.name || 'Driver'}
                             </h3>
                             <p className="font-mono text-xs text-slate-600">
-                              {cap.phone}
+                              {cap.phone || '—'}
                             </p>
                             {cap.fcmToken && (
                               <p className="mt-0.5 text-[10px] font-medium text-emerald-700">
