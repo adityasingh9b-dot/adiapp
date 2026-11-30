@@ -1373,10 +1373,4 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     </div>
   );
 };
-```[cite: 10, 11]
 
-### Key Updates
-* **Zero Pre-filling on Driver Bid Box:** `currentBidVal` ab `bidFareByRide[ride.id] ?? ''` hai—koi pre-filled price nahi aayega aur bid submit hone ke baad input clear ho jayega[cite: 10, 11].
-* **Booking Date & Time on Driver UI:** Open ride requests aur active accepted/ongoing ride dono par scheduled booking date & time clear badge/line mein dikhega[cite: 10, 11].
-* **Booking Date & Time on Telegram Alert:** `notifyTelegramRideBooked` message ke top mein `Booking Date & Time` formatted timestamp ke saath shamil kar diya gaya hai[cite: 10, 11].
-* **English UI Copy:** App ke labels, placeholders, buttons, aur status messages English mein kar diye hain[cite: 10, 11].
