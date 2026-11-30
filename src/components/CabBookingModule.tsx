@@ -56,6 +56,8 @@ interface CaptainRtdbRecord extends CaptainProfile {
   commissionPaymentRef?: string;
 }
 
+const ROOT_CAPTAINS_PATH = 'captains';
+
 const RGB_FLASH_STYLES = `
 @keyframes rgbFlashGlow {
   0% {
@@ -155,7 +157,7 @@ function getScheduleBounds(nowMs = Date.now()) {
 }
 
 function getCaptainPath(uid: string): string {
-  return `${RTDB_PATHS.rides}/captains/${uid}`;
+  return `${ROOT_CAPTAINS_PATH}/${uid}`;
 }
 
 async function notifyTelegramRideBooked(params: {
@@ -228,11 +230,9 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
 
   const scheduleBounds = useMemo(() => getScheduleBounds(), []);
 
-  // Live RTDB state
   const [rides, setRides] = useState<RideRequest[]>([]);
   const [captainProfile, setCaptainProfile] = useState<CaptainRtdbRecord | null>(null);
 
-  // Simple manual pickup, drop & vehicle inputs
   const [pickupText, setPickupText] = useState<string>('');
   const [dropText, setDropText] = useState<string>('');
   const [vehicleType, setVehicleType] = useState<VehicleTypeId>(
@@ -244,18 +244,15 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   const [allowSharing, setAllowSharing] = useState<boolean>(true);
   const [bookingBusy, setBookingBusy] = useState(false);
 
-  // Rider final confirmation popup state before locking ride
   const [pendingLockConfirm, setPendingLockConfirm] = useState<{
     ride: RideRequest;
     bid: RideBid;
   } | null>(null);
   const [lockingBid, setLockingBid] = useState(false);
 
-  // Driver bid inputs per rideId
   const [bidFareByRide, setBidFareByRide] = useState<Record<string, string>>({});
   const [bidEtaByRide, setBidEtaByRide] = useState<Record<string, string>>({});
 
-  // Captain OTP & commission states
   const [otpInput, setOtpInput] = useState('');
   const [upiReference, setUpiReference] = useState('');
   const [actionMessage, setActionMessage] = useState<string | null>(null);
@@ -291,7 +288,6 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     };
   }, [user.uid, isCaptainRole]);
 
-  // Keep latest GPS coords silently in ref for captain ride records without rendering maps
   useEffect(() => {
     if (!navigator.geolocation) return;
 
@@ -331,7 +327,6 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     [availableVehicles, vehicleType]
   );
 
-  // Active rider ride
   const activeRiderRide = useMemo(
     () =>
       !isCaptainRole
@@ -345,15 +340,13 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     [rideRequestsOnly, user.uid, isCaptainRole]
   );
 
-  // Sorted from lowest bid first
   const activeRiderBids = useMemo(() => {
     if (!activeRiderRide?.bids) return [];
     return Object.values(activeRiderRide.bids)
-      .filter((b) => b.status === 'pending')
+      .filter((b) => Boolean(b) && typeof b === 'object' && b.status === 'pending')
       .sort((a, b) => a.offeredFare - b.offeredFare || a.createdAt - b.createdAt);
   }, [activeRiderRide]);
 
-  // Active captain ride
   const activeCaptainRide = useMemo(
     () =>
       isCaptainRole
@@ -366,7 +359,6 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     [rideRequestsOnly, user.uid, isCaptainRole]
   );
 
-  // Searching rides for matching captain vehicle type
   const searchingRides = useMemo(
     () =>
       isCaptainRole
@@ -502,7 +494,6 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     setActionMessage('Ride request cancel kar di.');
   };
 
-  // Driver can ONLY send a bid price to rider's UI; driver cannot lock/finalize the ride
   const handleSubmitDriverBid = async (ride: RideRequest) => {
     setErrorMessage(null);
     setActionMessage(null);
@@ -522,7 +513,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
       const cap = await ensureCaptainRecord();
       const activeVehicle = cap.vehicleType || captainVehicleType;
       if (ride.vehicleType !== activeVehicle) {
-        setErrorMessage(`Yeh ride ${ride.vehicleType.toUpperCase()} ke liye hai.`);
+        setErrorMessage(`Yeh ride ${String(ride.vehicleType || '').toUpperCase()} ke liye hai.`);
         return;
       }
       if (!cap.canAcceptRides || cap.pendingCommission > 0) {
@@ -558,13 +549,11 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     }
   };
 
-  // Open confirmation popup before locking ride with chosen driver's bid
   const handlePromptLockBid = (ride: RideRequest, bid: RideBid) => {
     setErrorMessage(null);
     setPendingLockConfirm({ride, bid});
   };
 
-  // Finalize lock after rider clicks "Yes" on popup
   const handleConfirmLockBid = async () => {
     if (!pendingLockConfirm || lockingBid) return;
     const {ride, bid} = pendingLockConfirm;
@@ -738,7 +727,6 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     <div className="space-y-4 [color-scheme:dark]">
       <style>{RGB_FLASH_STYLES}</style>
 
-      {/* Rider Mode Switcher: Ride Request vs Co-Riders */}
       {!isCaptainRole && (
         <RgbPanel surfaceClassName="flex items-center justify-between gap-3 px-4 py-2.5">
           <div className="flex items-center gap-2">
@@ -793,7 +781,6 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
           />
         </RgbPanel>
       ) : !isCaptainRole ? (
-        /* ================= RIDER FLOW ================= */
         activeRiderRide ? (
           <RgbPanel className="mx-auto max-w-xl" surfaceClassName="space-y-4 p-5 sm:p-6">
             <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-4">
@@ -811,7 +798,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                 <p className="mt-1 text-xs text-zinc-400">
                   Vehicle:{' '}
                   <strong className="text-zinc-200">
-                    {activeRiderRide.vehicleType.toUpperCase()}
+                    {String(activeRiderRide.vehicleType || 'auto').toUpperCase()}
                   </strong>{' '}
                   · {formatTripTime(activeRiderRide.departureTimestamp)}
                 </p>
@@ -848,75 +835,79 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {activeRiderBids.map((bid, idx) => (
-                      <div
-                        key={bid.captainId}
-                        className={`space-y-3 p-4 ${insetCard} ${
-                          idx === 0 ? 'border-sky-400/40' : 'border-white/15'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="text-[11px] text-zinc-400">Driver Bid Price</span>
-                              {idx === 0 && (
-                                <span className="rounded-full border border-sky-400/35 bg-sky-400/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-sky-300">
-                                  Lowest Bid
-                                </span>
-                              )}
+                    {activeRiderBids.map((bid, idx) => {
+                      const captainDisplayName = bid.captainName || 'Driver';
+                      return (
+                        <div
+                          key={bid.captainId || idx}
+                          className={`space-y-3 p-4 ${insetCard} ${
+                            idx === 0 ? 'border-sky-400/40' : 'border-white/15'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] text-zinc-400">Driver Bid Price</span>
+                                {idx === 0 && (
+                                  <span className="rounded-full border border-sky-400/35 bg-sky-400/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                                    Lowest Bid
+                                  </span>
+                                )}
+                              </div>
+                              <p
+                                className={`mt-0.5 font-mono text-2xl font-bold tabular-nums ${ACCENT_GRADIENT_TEXT}`}
+                              >
+                                {APP_CONFIG.currencySymbol}
+                                {(bid.offeredFare || 0).toLocaleString('en-IN')}
+                              </p>
                             </div>
-                            <p
-                              className={`mt-0.5 font-mono text-2xl font-bold tabular-nums ${ACCENT_GRADIENT_TEXT}`}
-                            >
-                              {APP_CONFIG.currencySymbol}
-                              {bid.offeredFare.toLocaleString('en-IN')}
-                            </p>
-                          </div>
-                          {bid.etaMinutes && (
-                            <span className="rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1 text-xs font-semibold text-zinc-200">
-                              ~{bid.etaMinutes} min
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-3">
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-sky-400/30 bg-sky-400/10 text-sm font-bold text-white">
-                            {bid.captainName.slice(0, 1).toUpperCase()}
-                          </div>
-                          <div>
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-sm font-bold text-white">
-                                {bid.captainName}
+                            {bid.etaMinutes && (
+                              <span className="rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1 text-xs font-semibold text-zinc-200">
+                                ~{bid.etaMinutes} min
                               </span>
-                              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                              <span className="text-xs text-zinc-300">5.0</span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-3">
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-sky-400/30 bg-sky-400/10 text-sm font-bold text-white">
+                              {captainDisplayName.slice(0, 1).toUpperCase()}
                             </div>
-                            <p className="text-xs text-zinc-400">
-                              {bid.vehicleType.toUpperCase()} · {bid.captainVehicleNumber} ·{' '}
-                              {formatRelativeBidTime(bid.updatedAt || bid.createdAt)}
-                            </p>
+                            <div>
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-sm font-bold text-white">
+                                  {captainDisplayName}
+                                </span>
+                                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                                <span className="text-xs text-zinc-300">5.0</span>
+                              </div>
+                              <p className="text-xs text-zinc-400">
+                                {String(bid.vehicleType || 'auto').toUpperCase()} ·{' '}
+                                {bid.captainVehicleNumber || '—'} ·{' '}
+                                {formatRelativeBidTime(bid.updatedAt || bid.createdAt)}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => handleRiderDeclineBid(activeRiderRide, bid)}
+                              className={`${ghostBtn} h-11 text-sm text-rose-300 hover:border-rose-400/40`}
+                            >
+                              <XCircle className="h-4 w-4 text-rose-400" />
+                              <span>Decline</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handlePromptLockBid(activeRiderRide, bid)}
+                              className="rgb-flash-btn h-11 cursor-pointer rounded-xl text-sm font-bold transition"
+                            >
+                              Accept
+                            </button>
                           </div>
                         </div>
-
-                        <div className="grid grid-cols-2 gap-2.5 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => handleRiderDeclineBid(activeRiderRide, bid)}
-                            className={`${ghostBtn} h-11 text-sm text-rose-300 hover:border-rose-400/40`}
-                          >
-                            <XCircle className="h-4 w-4 text-rose-400" />
-                            <span>Decline</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handlePromptLockBid(activeRiderRide, bid)}
-                            className="rgb-flash-btn h-11 cursor-pointer rounded-xl text-sm font-bold transition"
-                          >
-                            Accept
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 
@@ -961,7 +952,6 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
             )}
           </RgbPanel>
         ) : (
-          /* SIMPLE MANUAL RIDER REQUEST FORM */
           <RgbPanel
             tag="form"
             onSubmit={handleRequestVehicle}
@@ -1056,7 +1046,6 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
           </RgbPanel>
         )
       ) : (
-        /* ================= DRIVER / CAPTAIN CONSOLE (BID ONLY; CANNOT LOCK RIDES) ================= */
         <div className="mx-auto max-w-2xl space-y-4">
           {isCaptainLocked && captainProfile ? (
             <RgbPanel
@@ -1179,7 +1168,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
               <div className="flex items-center justify-between">
                 <div>
                   <p className={`${eyebrow} ${ACCENT_GRADIENT_TEXT}`}>
-                    Driver Bid Board ({captainVehicleType.toUpperCase()})
+                    Driver Bid Board ({String(captainVehicleType || 'auto').toUpperCase()})
                   </p>
                   <h2 className="mt-0.5 font-display text-lg font-bold text-white">
                     Open Ride Requests ({searchingRides.length})
@@ -1190,7 +1179,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
 
               {searchingRides.length === 0 ? (
                 <p className={`p-5 text-center text-xs text-zinc-500 ${insetCard}`}>
-                  Abhi koi {captainVehicleType.toUpperCase()} ride request open nahi hai.
+                  Abhi koi {String(captainVehicleType || 'auto').toUpperCase()} ride request open nahi hai.
                 </p>
               ) : (
                 <div className="space-y-3">
@@ -1210,7 +1199,8 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                       >
                         <div>
                           <p className="text-xs text-zinc-400">
-                            {ride.riderName} · {ride.vehicleType.toUpperCase()} ·{' '}
+                            {ride.riderName} ·{' '}
+                            {String(ride.vehicleType || 'auto').toUpperCase()} ·{' '}
                             {formatTripTime(ride.departureTimestamp)}
                           </p>
                           <p className="mt-1 text-sm font-bold text-white">
@@ -1271,7 +1261,6 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
         </div>
       )}
 
-      {/* RIDER FINAL LOCK CONFIRMATION POPUP */}
       {pendingLockConfirm && (
         <div
           role="dialog"
@@ -1283,10 +1272,11 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
               <p className={`${eyebrow} ${ACCENT_GRADIENT_TEXT}`}>Confirm Ride Lock</p>
               <h3 className="mt-1.5 font-display text-lg font-bold text-white">
                 Do you want to lock ride at this bid &ldquo;{APP_CONFIG.currencySymbol}
-                {pendingLockConfirm.bid.offeredFare.toLocaleString('en-IN')}&rdquo; price?
+                {(pendingLockConfirm.bid.offeredFare || 0).toLocaleString('en-IN')}&rdquo; price?
               </h3>
               <p className="mt-2 text-xs text-zinc-400">
-                Driver: <strong className="text-zinc-200">{pendingLockConfirm.bid.captainName}</strong>{' '}
+                Driver:{' '}
+                <strong className="text-zinc-200">{pendingLockConfirm.bid.captainName}</strong>{' '}
                 ({pendingLockConfirm.bid.captainVehicleNumber}) ·{' '}
                 {pendingLockConfirm.ride.pickupName} → {pendingLockConfirm.ride.dropName}
               </p>

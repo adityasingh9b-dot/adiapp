@@ -65,8 +65,10 @@ interface ExtendedCaptain extends CaptainProfile {
   fcmToken?: string;
 }
 
+const ROOT_CAPTAINS_PATH = 'captains';
+
 function getCaptainsRtdbPath(): string {
-  return `${RTDB_PATHS.rides}/captains`;
+  return ROOT_CAPTAINS_PATH;
 }
 
 function toCategoryKey(category: string): string {
@@ -144,11 +146,9 @@ export const AdminCRM: React.FC = () => {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
 
-  // Category Form state
   const [newCategoryName, setNewCategoryName] = useState('');
   const [addingCategory, setAddingCategory] = useState(false);
 
-  // Laundry Product Form state
   const [editingId, setEditingId] = useState<string | null>(null);
   const [itemName, setItemName] = useState('');
   const [itemCategory, setItemCategory] = useState('');
@@ -156,7 +156,6 @@ export const AdminCRM: React.FC = () => {
   const [price, setPrice] = useState('50');
   const [busy, setBusy] = useState(false);
 
-  // Driver Registration Form state
   const [driverName, setDriverName] = useState('');
   const [driverPhone, setDriverPhone] = useState('');
   const [driverPassword, setDriverPassword] = useState('');
@@ -444,7 +443,7 @@ export const AdminCRM: React.FC = () => {
       setDriverPassword('');
       setDriverVehicleNumber('');
       setFeedback(
-        `Driver registered under rides/captains: ${created.name} (${created.phone}) · Login with Phone + Passkey.`
+        `Driver registered under captains: ${created.name} (${created.phone}) · Login with Phone + Passkey.`
       );
     } catch (err) {
       setFeedback(
@@ -536,7 +535,6 @@ export const AdminCRM: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Admin Header */}
       <section className="rounded-3xl border border-slate-200 bg-slate-900 p-6 text-white shadow-sm">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3.5">
@@ -607,7 +605,6 @@ export const AdminCRM: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 1: Categories & Products Setup */}
       {activeTab === 'laundry-catalog' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className="space-y-6 lg:col-span-5">
@@ -812,7 +809,6 @@ export const AdminCRM: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 2: Laundry Orders Fulfillment + Payment Approval + Wash Kiya Copy */}
       {activeTab === 'laundry-orders' && (
         <div className="space-y-4">
           {orders.length === 0 ? (
@@ -923,7 +919,6 @@ export const AdminCRM: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 3: Rides & Drivers CRM */}
       {activeTab === 'captains' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -1042,7 +1037,7 @@ export const AdminCRM: React.FC = () => {
                 <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center">
                   <Car className="mx-auto h-8 w-8 text-slate-400" />
                   <p className="mt-2 text-sm font-semibold text-slate-800">
-                    No Drivers registered yet under rides/captains
+                    No Drivers registered yet under captains
                   </p>
                 </div>
               ) : (
@@ -1301,7 +1296,6 @@ export const AdminCRM: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 4: Ambulance SOS & Live Rides Monitor */}
       {activeTab === 'sos-rides' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
