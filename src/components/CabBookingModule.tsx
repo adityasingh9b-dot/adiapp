@@ -12,6 +12,7 @@ import {
   KeyRound,
   Navigation,
   Phone,
+  QrCode,
   Star,
   Users,
   XCircle,
@@ -196,6 +197,41 @@ function getCaptainPath(uid: string): string {
   return `${ROOT_CAPTAINS_PATH}/${uid}`;
 }
 
+function getCommissionQrSrc(amount: number, captainId: string): string {
+  const cfg = APP_CONFIG as unknown as Record<string, unknown>;
+  const customQr =
+    typeof cfg.commissionQrUrl === 'string'
+      ? cfg.commissionQrUrl
+      : typeof cfg.paymentQrUrl === 'string'
+      ? cfg.paymentQrUrl
+      : typeof cfg.qrCodeUrl === 'string'
+      ? cfg.qrCodeUrl
+      : '';
+
+  if (customQr.trim()) {
+    return customQr.trim();
+  }
+
+  const upiId =
+    typeof cfg.commissionUpiId === 'string' && cfg.commissionUpiId.trim()
+      ? cfg.commissionUpiId.trim()
+      : 'commission@upi';
+  const payeeName =
+    typeof cfg.appName === 'string' && cfg.appName.trim()
+      ? cfg.appName.trim()
+      : 'Commission Payment';
+
+  const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(
+    payeeName
+  )}&am=${encodeURIComponent(String(amount))}&cu=INR&tn=${encodeURIComponent(
+    `Commission-${captainId}`
+  )}`;
+
+  return `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=10&data=${encodeURIComponent(
+    upiUri
+  )}`;
+}
+
 async function notifyTelegramRideBooked(params: {
   vehicleLabel: string;
   pickupName: string;
@@ -368,9 +404,9 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   const [bidFareByRide, setBidFareByRide] = useState<Record<string, string>>({});
   const [bidEtaByRide, setBidEtaByRide] = useState<Record<string, string>>({});
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [qrImageError, setQrImageError] = useState(false);
 
   const [otpInput, setOtpInput] = useState('');
-  const [upiReference, setUpiReference] = useState('');
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [captainBusy, setCaptainBusy] = useState(false);
@@ -420,6 +456,10 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
 
     return () => navigator.geolocation.clearWatch(watchId);
   }, []);
+
+  useEffect(() => {
+    setQrImageError(false);
+  }, [captainProfile?.pendingCommission, user.uid]);
 
   const handleCopyLocation = async (key: string, text: string) => {
     const ok = await copyTextToClipboard(text);
@@ -830,7 +870,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
       });
 
       setActionMessage(
-        `Ride completed. 10% commission (${APP_CONFIG.currencySymbol}${commission}) is due—submit payment reference for Admin approval.`
+        `Ride completed. 10% commission (${APP_CONFIG.currencySymbol}${commission}) is due—scan QR code and submit for Admin approval.`
       );
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Failed to complete ride.');
@@ -845,7 +885,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     setCaptainBusy(true);
     try {
       await ensureCaptainRecord();
-      const refId = upiReference.trim() || `COMM_${Date.now()}`;
+      const refId = `QR_PAID_${Date.now()}`;
       await patchNode(getCaptainPath(user.uid), {
         commissionStatus: 'pending_admin_approval',
         commissionPaymentRef: refId,
@@ -855,10 +895,9 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
         commissionStatus: 'pending_admin_approval',
         commissionPaymentRef: refId,
       });
-      setUpiReference('');
-      setActionMessage('Commission payment reference submitted. Waiting for Admin CRM approval.');
+      setActionMessage('Payment marked done via QR. Waiting for Admin CRM approval.');
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Failed to submit reference.');
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to submit payment status.');
     } finally {
       setCaptainBusy(false);
     }
@@ -867,6 +906,12 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   const isCaptainLocked = Boolean(
     captainProfile &&
       (!captainProfile.canAcceptRides || (captainProfile.pendingCommission || 0) > 0)
+  );
+
+  const pendingAmount = captainProfile?.pendingCommission || 0;
+  const qrSrc = useMemo(
+    () => getCommissionQrSrc(pendingAmount, user.uid),
+    [pendingAmount, user.uid]
   );
 
   return (
@@ -1232,10 +1277,10 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                 <AlertTriangle className="h-6 w-6 shrink-0 text-amber-300" />
                 <div>
                   <h2 className="font-display text-lg font-bold text-white">
-                    10% Commission Due · Admin Approval Required
+                    10% Commission Due · Scan QR to Pay
                   </h2>
                   <p className="mt-1 text-xs text-zinc-400">
-                    Submit your 10% commission payment reference and wait for Admin CRM approval.
+                    Scan the QR code below to pay your pending commission and click confirm for Admin approval.
                   </p>
                 </div>
               </div>
@@ -1246,19 +1291,37 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                 <span className="text-xs font-semibold text-zinc-400">Pending Commission</span>
                 <span className="font-mono text-xl font-bold text-amber-300 tabular-nums">
                   {APP_CONFIG.currencySymbol}
-                  {captainProfile.pendingCommission}
+                  {pendingAmount}
                 </span>
               </div>
 
-              <div>
-                <label className={labelCls}>UPI / Payment Reference ID</label>
-                <input
-                  type="text"
-                  value={upiReference}
-                  onChange={(e) => setUpiReference(e.target.value)}
-                  placeholder="UPI Ref / Payment ID"
-                  className={`mt-1.5 font-mono ${fieldCls}`}
-                />
+              <div className={`flex flex-col items-center justify-center p-5 ${insetCard} border-white/15`}>
+                <span className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-sky-300">
+                  <QrCode className="h-4 w-4" />
+                  <span>Commission Payment QR Code</span>
+                </span>
+
+                {!qrImageError ? (
+                  <div className="rounded-2xl bg-white p-3 shadow-lg">
+                    <img
+                      src={qrSrc}
+                      alt="Commission Payment QR Code"
+                      onError={() => setQrImageError(true)}
+                      className="h-48 w-48 object-contain"
+                    />
+                  </div>
+                ) : (
+                  <div className="flex h-48 w-48 flex-col items-center justify-center rounded-2xl border border-dashed border-white/25 bg-black/60 p-4 text-center">
+                    <QrCode className="h-12 w-12 text-sky-300" />
+                    <p className="mt-2 text-xs font-semibold text-white">
+                      {APP_CONFIG.currencySymbol}
+                      {pendingAmount}
+                    </p>
+                    <p className="mt-1 text-[11px] text-zinc-400">
+                      Set QR URL in appConfig if needed
+                    </p>
+                  </div>
+                )}
               </div>
 
               <button type="submit" disabled={captainBusy} className={PRIMARY_BTN_CLS}>
@@ -1266,7 +1329,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                 <span>
                   {captainBusy
                     ? 'Submitting...'
-                    : `Pay 10% Commission (${APP_CONFIG.currencySymbol}${captainProfile.pendingCommission})`}
+                    : `I Have Paid via QR (${APP_CONFIG.currencySymbol}${pendingAmount})`}
                 </span>
               </button>
             </RgbPanel>
@@ -1530,4 +1593,3 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     </div>
   );
 };
-
