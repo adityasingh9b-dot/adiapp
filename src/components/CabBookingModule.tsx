@@ -3,8 +3,11 @@ import {
   AlertTriangle,
   Calendar,
   Car,
+  Check,
   CheckCircle2,
+  Copy,
   CreditCard,
+  ExternalLink,
   Gavel,
   KeyRound,
   Navigation,
@@ -128,6 +131,38 @@ function formatRelativeBidTime(ts?: number): string {
   return `${Math.floor(mins / 60)}h ago`;
 }
 
+function getGoogleMapsSearchUrl(locationText: string): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+    locationText.trim()
+  )}`;
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (!text) return false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback below
+  }
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 function getScheduleBounds(nowMs = Date.now()) {
   const now = new Date(nowMs);
   const minDate = new Date(
@@ -219,6 +254,85 @@ async function notifyDriversNewRide(selectedVehicleType: VehicleTypeId): Promise
   }
 }
 
+interface DriverLocationCardProps {
+  kind: 'pickup' | 'drop';
+  locationText: string;
+  copyKey: string;
+  copiedKey: string | null;
+  onCopy: (key: string, text: string) => void;
+}
+
+const DriverLocationCard: React.FC<DriverLocationCardProps> = ({
+  kind,
+  locationText,
+  copyKey,
+  copiedKey,
+  onCopy,
+}) => {
+  const isPickup = kind === 'pickup';
+  const isCopied = copiedKey === copyKey;
+  const mapsUrl = getGoogleMapsSearchUrl(locationText);
+
+  return (
+    <div
+      className={`rounded-xl border p-3.5 transition ${
+        isPickup
+          ? 'border-emerald-400/30 bg-emerald-500/[0.06]'
+          : 'border-rose-400/30 bg-rose-500/[0.06]'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span
+          className={`text-xs font-extrabold uppercase tracking-wider ${
+            isPickup ? 'text-emerald-300' : 'text-rose-300'
+          }`}
+        >
+          {isPickup ? 'Pickup:' : 'Drop:'}
+        </span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onCopy(copyKey, locationText)}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/15 bg-black/60 px-2.5 py-1 text-xs font-semibold text-zinc-100 transition hover:border-sky-400/50 hover:text-sky-200"
+            title={`Copy ${isPickup ? 'Pickup' : 'Drop'} text`}
+          >
+            {isCopied ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-emerald-400" />
+                <span className="text-emerald-300">Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5 text-sky-300" />
+                <span>Copy</span>
+              </>
+            )}
+          </button>
+          <a
+            href={mapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-xs font-semibold text-sky-200 transition hover:border-sky-300 hover:bg-sky-500/25"
+            title={`Open ${isPickup ? 'Pickup' : 'Drop'} in Google Maps`}
+          >
+            <span>Maps</span>
+            <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
+      </div>
+
+      <a
+        href={mapsUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mt-1.5 block text-base font-extrabold leading-snug text-white underline-offset-4 hover:text-sky-200 hover:underline sm:text-lg"
+      >
+        {locationText}
+      </a>
+    </div>
+  );
+};
+
 export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   const isCaptainRole = user.role === 'captain';
   const [moduleTab, setModuleTab] = useState<'book' | 'coriders'>('book');
@@ -253,6 +367,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
 
   const [bidFareByRide, setBidFareByRide] = useState<Record<string, string>>({});
   const [bidEtaByRide, setBidEtaByRide] = useState<Record<string, string>>({});
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const [otpInput, setOtpInput] = useState('');
   const [upiReference, setUpiReference] = useState('');
@@ -305,6 +420,18 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
 
     return () => navigator.geolocation.clearWatch(watchId);
   }, []);
+
+  const handleCopyLocation = async (key: string, text: string) => {
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 2000);
+    } else {
+      setErrorMessage('Could not copy location text.');
+    }
+  };
 
   const rideRequestsOnly = useMemo(
     () =>
@@ -1151,10 +1278,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                     ? 'Bid Accepted by Rider · Ride Locked'
                     : 'Trip Ongoing'}
                 </p>
-                <h2 className="mt-1 font-display text-lg font-bold text-white">
-                  {activeCaptainRide.pickupName} → {activeCaptainRide.dropName}
-                </h2>
-                <p className="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-sky-300">
+                <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-semibold text-sky-300">
                   <Calendar className="h-3.5 w-3.5" />
                   <span>Scheduled: {formatTripTime(activeCaptainRide.departureTimestamp)}</span>
                 </p>
@@ -1166,6 +1290,23 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                     {activeCaptainRide.fare}
                   </strong>
                 </p>
+              </div>
+
+              <div className="space-y-2.5">
+                <DriverLocationCard
+                  kind="pickup"
+                  locationText={activeCaptainRide.pickupName}
+                  copyKey={`active-pickup-${activeCaptainRide.id}`}
+                  copiedKey={copiedKey}
+                  onCopy={handleCopyLocation}
+                />
+                <DriverLocationCard
+                  kind="drop"
+                  locationText={activeCaptainRide.dropName}
+                  copyKey={`active-drop-${activeCaptainRide.id}`}
+                  copiedKey={copiedKey}
+                  onCopy={handleCopyLocation}
+                />
               </div>
 
               {activeCaptainRide.status === 'accepted' ? (
@@ -1226,7 +1367,9 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                     Open Ride Requests ({searchingRides.length})
                   </h2>
                 </div>
-                <span className="text-xs text-zinc-400">Enter your bid price · Rider locks ride</span>
+                <span className="text-xs text-zinc-400">
+                  Tap location for Maps or Copy · Enter bid
+                </span>
               </div>
 
               {searchingRides.length === 0 ? (
@@ -1251,14 +1394,11 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                           <div className="space-y-1">
                             <p className="inline-flex items-center gap-1.5 rounded-md border border-sky-400/25 bg-sky-400/10 px-2 py-0.5 text-[11px] font-semibold text-sky-300">
                               <Calendar className="h-3 w-3" />
-                              <span>Booking Time: {formatTripTime(ride.departureTimestamp)}</span>
+                              <span>Time: {formatTripTime(ride.departureTimestamp)}</span>
                             </p>
                             <p className="text-xs text-zinc-400">
                               Rider: {ride.riderName} ·{' '}
                               {String(ride.vehicleType || 'auto').toUpperCase()}
-                            </p>
-                            <p className="text-sm font-bold text-white">
-                              {ride.pickupName} → {ride.dropName}
                             </p>
                           </div>
                           {(ride.offeredFare || 0) > 0 && (
@@ -1272,6 +1412,23 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                               </span>
                             </div>
                           )}
+                        </div>
+
+                        <div className="space-y-2.5">
+                          <DriverLocationCard
+                            kind="pickup"
+                            locationText={ride.pickupName}
+                            copyKey={`search-pickup-${ride.id}`}
+                            copiedKey={copiedKey}
+                            onCopy={handleCopyLocation}
+                          />
+                          <DriverLocationCard
+                            kind="drop"
+                            locationText={ride.dropName}
+                            copyKey={`search-drop-${ride.id}`}
+                            copiedKey={copiedKey}
+                            onCopy={handleCopyLocation}
+                          />
                         </div>
 
                         {myExistingBid && (
@@ -1292,7 +1449,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                                 [ride.id]: e.target.value,
                               }))
                             }
-                            placeholder="Enter bid price (₹)"
+                            placeholder="Your offer price"
                             className={`col-span-6 font-mono text-sm font-bold ${fieldCls}`}
                           />
                           <input
@@ -1315,7 +1472,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                             className="rgb-flash-btn col-span-4 inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             <Gavel className="h-3.5 w-3.5" />
-                            <span>{myExistingBid ? 'Update Bid' : 'Send Bid'}</span>
+                            <span>{myExistingBid ? 'Update' : 'Send'}</span>
                           </button>
                         </div>
                       </div>
