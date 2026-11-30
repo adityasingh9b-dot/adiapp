@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   AlertTriangle,
+  Calendar,
   Car,
   CheckCircle2,
   CreditCard,
@@ -172,19 +173,16 @@ async function notifyTelegramRideBooked(params: {
   riderEmail: string;
   otp: string;
 }): Promise<void> {
-  const formattedTime = new Date(params.departureTimestamp).toLocaleString('en-IN', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
+  const formattedBookingDateTime = formatTripTime(params.departureTimestamp);
 
   const message = [
     '🚕 *New Ride Request (Open for Driver Bids)!*',
     '',
+    `🗓 *Booking Date & Time:* ${formattedBookingDateTime}`,
     `🚗 *Vehicle:* ${params.vehicleLabel}`,
     `📍 *Pickup:* ${params.pickupName}`,
     `🎯 *Drop:* ${params.dropName}`,
-    `💰 *Rider Budget:* ${APP_CONFIG.currencySymbol}${params.offeredFare}`,
-    `🗓 *Time:* ${formattedTime}`,
+    `💰 *Rider Expected Price:* ${APP_CONFIG.currencySymbol}${params.offeredFare}`,
     `🤝 *Co-Rider Sharing:* ${params.allowSharing ? 'Enabled (±2h)' : 'Solo Ride'}`,
     `🙋 *Rider:* ${params.riderName}`,
     `📞 *Phone:* ${params.riderPhone}`,
@@ -408,32 +406,32 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     const parsedPrice = Math.round(Number(riderPriceText));
 
     if (!cleanPickup || !cleanDrop) {
-      setErrorMessage('Type both Pickup and Drop Locations');
+      setErrorMessage('Please enter both Pickup and Drop locations.');
       return;
     }
 
     if (cleanPickup.toLowerCase() === cleanDrop.toLowerCase()) {
-      setErrorMessage('Pickup aur drop location should be different');
+      setErrorMessage('Pickup and drop locations must be different.');
       return;
     }
 
     if (!Number.isFinite(parsedPrice) || parsedPrice < 10) {
-      setErrorMessage('Apna expected price daalo (minimum ₹10).');
+      setErrorMessage('Please enter your expected price (minimum ₹10).');
       return;
     }
 
     const bounds = getScheduleBounds();
     const departureTimestamp = new Date(departureInput).getTime();
     if (Number.isNaN(departureTimestamp)) {
-      setErrorMessage('Valid date & time select karo.');
+      setErrorMessage('Please select a valid booking date and time.');
       return;
     }
     if (departureTimestamp < bounds.minMs) {
-      setErrorMessage('Booking kam se kam kal (1 din aage) se shuru hoti hai.');
+      setErrorMessage('Advance booking starts from tomorrow (at least 1 day ahead).');
       return;
     }
     if (departureTimestamp > bounds.maxMs) {
-      setErrorMessage('Booking 1 mahine tak aage ke liye kar sakte hain.');
+      setErrorMessage('Bookings can be scheduled up to 1 month in advance.');
       return;
     }
 
@@ -492,10 +490,10 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
       setDropText('');
       setRiderPriceText('');
       setActionMessage(
-        `Ride request (${APP_CONFIG.currencySymbol}${parsedPrice} budget) bhej di! Drivers ke bid prices ka wait karo · OTP: ${otp}`
+        `Ride request sent with ${APP_CONFIG.currencySymbol}${parsedPrice} expected price. Waiting for driver bids · OTP: ${otp}`
       );
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Ride request nahi ho payi.');
+      setErrorMessage(err instanceof Error ? err.message : 'Could not send ride request.');
     } finally {
       setBookingBusy(false);
     }
@@ -504,7 +502,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
   const handleCancelRide = async (rideId: string) => {
     setPendingLockConfirm(null);
     await patchNode(`${RTDB_PATHS.rides}/${rideId}`, {status: 'cancelled'});
-    setActionMessage('Ride request cancel kar di.');
+    setActionMessage('Ride request cancelled.');
   };
 
   const handleSubmitDriverBid = async (ride: RideRequest) => {
@@ -512,9 +510,14 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     setActionMessage(null);
 
     const rawBid = bidFareByRide[ride.id] ?? '';
+    if (!rawBid.trim()) {
+      setErrorMessage('Please enter your bid price before sending.');
+      return;
+    }
+
     const bidAmount = Math.round(Number(rawBid));
     if (!Number.isFinite(bidAmount) || bidAmount < 10) {
-      setErrorMessage('Apna valid bid price type karo (minimum ₹10).');
+      setErrorMessage('Please enter a valid bid price (minimum ₹10).');
       return;
     }
 
@@ -526,12 +529,14 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
       const cap = await ensureCaptainRecord();
       const activeVehicle = cap.vehicleType || captainVehicleType;
       if (ride.vehicleType !== activeVehicle) {
-        setErrorMessage(`Yeh ride ${String(ride.vehicleType || '').toUpperCase()} ke liye hai.`);
+        setErrorMessage(
+          `This ride request is for ${String(ride.vehicleType || '').toUpperCase()}.`
+        );
         return;
       }
       if (!cap.canAcceptRides || cap.pendingCommission > 0) {
         setErrorMessage(
-          `10% commission (${APP_CONFIG.currencySymbol}${cap.pendingCommission}) pending hai. Admin approval ke baad bids bhej sakoge.`
+          `10% commission (${APP_CONFIG.currencySymbol}${cap.pendingCommission}) is due. Admin approval is required before bidding.`
         );
         return;
       }
@@ -552,11 +557,12 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
       };
 
       await writeNode(`${RTDB_PATHS.rides}/${ride.id}/bids/${user.uid}`, bidPayload);
+      setBidFareByRide((prev) => ({...prev, [ride.id]: ''}));
       setActionMessage(
-        `Aapka bid price ${APP_CONFIG.currencySymbol}${bidAmount} rider ko bhej diya gaya. Rider ke accept karne ka wait karo.`
+        `Bid of ${APP_CONFIG.currencySymbol}${bidAmount} sent to rider. Waiting for rider to accept.`
       );
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Bid submit nahi ho paya.');
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to submit bid.');
     } finally {
       setCaptainBusy(false);
     }
@@ -603,10 +609,10 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
 
       setPendingLockConfirm(null);
       setActionMessage(
-        `${bid.captainName} ke saath ${APP_CONFIG.currencySymbol}${bid.offeredFare} par ride lock ho gayi! OTP: ${ride.otp}`
+        `Ride locked with ${bid.captainName} at ${APP_CONFIG.currencySymbol}${bid.offeredFare} · OTP: ${ride.otp}`
       );
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Bid lock nahi ho paya.');
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to lock bid.');
     } finally {
       setLockingBid(false);
     }
@@ -621,16 +627,16 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
         status: 'declined',
         updatedAt: Date.now(),
       });
-      setActionMessage(`${bid.captainName} ka bid decline kar diya.`);
+      setActionMessage(`Declined bid from ${bid.captainName}.`);
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Bid decline nahi ho paya.');
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to decline bid.');
     }
   };
 
   const handleVerifyOtpAndStart = async (ride: RideRequest) => {
     setErrorMessage(null);
     if (otpInput.trim() !== ride.otp) {
-      setErrorMessage('Galat 4-digit OTP. Rider ki screen wala OTP daalo.');
+      setErrorMessage('Invalid 4-digit OTP. Ask the rider for the OTP shown on their screen.');
       return;
     }
 
@@ -641,9 +647,9 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
         startedAt: Date.now(),
       });
       setOtpInput('');
-      setActionMessage('OTP verify ho gaya! Trip start.');
+      setActionMessage('OTP verified. Trip started.');
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Trip start nahi ho payi.');
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to start trip.');
     } finally {
       setCaptainBusy(false);
     }
@@ -697,10 +703,10 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
       });
 
       setActionMessage(
-        `Ride complete! 10% commission (${APP_CONFIG.currencySymbol}${commission}) due. Payment submit karke Admin approval lo.`
+        `Ride completed. 10% commission (${APP_CONFIG.currencySymbol}${commission}) is due—submit payment reference for Admin approval.`
       );
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Ride complete nahi ho payi.');
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to complete ride.');
     } finally {
       setCaptainBusy(false);
     }
@@ -723,9 +729,9 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
         commissionPaymentRef: refId,
       });
       setUpiReference('');
-      setActionMessage('Commission reference submit ho gaya. Admin CRM approval ka wait karo.');
+      setActionMessage('Commission payment reference submitted. Waiting for Admin CRM approval.');
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Submit nahi ho paya.');
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to submit reference.');
     } finally {
       setCaptainBusy(false);
     }
@@ -853,7 +859,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                     </p>
                     <p className="mt-1 text-xs text-zinc-400">
                       Drivers have seen your {APP_CONFIG.currencySymbol}
-                      {activeRiderRide.offeredFare || 0} budget—bids will appear here sorted lowest first.
+                      {activeRiderRide.offeredFare || 0} expected price—bids will appear here sorted lowest first.
                     </p>
                   </div>
                 ) : (
@@ -967,8 +973,9 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                     {activeRiderRide.captainName} · {activeRiderRide.captainVehicleNumber}
                   </p>
                   <p className="mt-1 text-xs text-zinc-400">
-                    Trip start karne ke liye driver ko OTP{' '}
-                    <strong className="text-sky-300">{activeRiderRide.otp}</strong> batayein.
+                    Share OTP{' '}
+                    <strong className="text-sky-300">{activeRiderRide.otp}</strong> with your driver
+                    to start the trip.
                   </p>
                 </div>
               </div>
@@ -984,7 +991,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
             <div>
               <p className={`${eyebrow} ${ACCENT_GRADIENT_TEXT}`}>Ride Request</p>
               <h2 className="mt-1 font-display text-xl font-bold text-white">
-                Pickup, Drop, Budget & Vehicle
+                Pickup, Drop, Expected Price &amp; Vehicle
               </h2>
             </div>
 
@@ -1022,11 +1029,11 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                 required
                 value={riderPriceText}
                 onChange={(e) => setRiderPriceText(e.target.value)}
-                placeholder="Around kya price chahte ho? (e.g., 120)"
+                placeholder="Enter your expected price (e.g., 120)"
                 className={`mt-1.5 font-mono text-sm font-bold ${fieldCls}`}
               />
               <p className="mt-1 text-[11px] text-zinc-400">
-                Drivers ko aapka budget idea milega, jiske basis par woh apni bid denge.
+                Gives drivers an idea of your budget so they can place their bid accordingly.
               </p>
             </div>
 
@@ -1057,7 +1064,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
             </div>
 
             <div>
-              <label className={labelCls}>Scheduled Date & Time</label>
+              <label className={labelCls}>Booking Date &amp; Time</label>
               <input
                 type="datetime-local"
                 min={scheduleBounds.minInput}
@@ -1071,7 +1078,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
             <label
               className={`flex cursor-pointer items-center justify-between px-4 py-3 text-xs font-medium text-zinc-300 transition hover:border-white/20 ${insetCard}`}
             >
-              <span> Allow friends to contact me for same ride to split fares </span>
+              <span>Allow friends to contact me for same ride to split fares</span>
               <input
                 type="checkbox"
                 checked={allowSharing}
@@ -1082,7 +1089,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
 
             <button type="submit" disabled={bookingBusy} className={PRIMARY_BTN_CLS}>
               <Navigation className="h-4 w-4" />
-              <span>{bookingBusy ? 'Request Sending...' : 'Request Vehicle'}</span>
+              <span>{bookingBusy ? 'Sending Request...' : 'Request Vehicle'}</span>
             </button>
           </RgbPanel>
         )
@@ -1101,7 +1108,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                     10% Commission Due · Admin Approval Required
                   </h2>
                   <p className="mt-1 text-xs text-zinc-400">
-                    10% commission submit karke Admin CRM approval ka wait karo.
+                    Submit your 10% commission payment reference and wait for Admin CRM approval.
                   </p>
                 </div>
               </div>
@@ -1141,12 +1148,16 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
               <div>
                 <p className={`text-xs font-bold ${ACCENT_GRADIENT_TEXT}`}>
                   {activeCaptainRide.status === 'accepted'
-                    ? 'Rider ne Aapka Bid Accept Kiya · Ride Locked'
+                    ? 'Bid Accepted by Rider · Ride Locked'
                     : 'Trip Ongoing'}
                 </p>
                 <h2 className="mt-1 font-display text-lg font-bold text-white">
                   {activeCaptainRide.pickupName} → {activeCaptainRide.dropName}
                 </h2>
+                <p className="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-sky-300">
+                  <Calendar className="h-3.5 w-3.5" />
+                  <span>Scheduled: {formatTripTime(activeCaptainRide.departureTimestamp)}</span>
+                </p>
                 <p className="mt-1 text-xs text-zinc-400">
                   Rider: {activeCaptainRide.riderName} · {activeCaptainRide.riderPhone} · Accepted
                   Fare{' '}
@@ -1159,7 +1170,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
 
               {activeCaptainRide.status === 'accepted' ? (
                 <div className="space-y-3 border-t border-white/10 pt-4">
-                  <label className={labelCls}>4-Digit Rider OTP Daal Kar Trip Start Karo</label>
+                  <label className={labelCls}>Enter 4-Digit Rider OTP to Start Trip</label>
                   <input
                     type="text"
                     maxLength={4}
@@ -1176,18 +1187,18 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                     className={PRIMARY_BTN_CLS}
                   >
                     <KeyRound className="h-4 w-4" />
-                    <span>Verify OTP & Start Ride</span>
+                    <span>Verify OTP &amp; Start Ride</span>
                   </button>
                 </div>
               ) : (
                 <div className="space-y-3 border-t border-white/10 pt-4">
                   <p className="text-xs text-zinc-400">
-                    Complete karne par 10% commission (
+                    Completing calculates a 10% commission (
                     <strong className="text-white">
                       {APP_CONFIG.currencySymbol}
                       {Math.round(activeCaptainRide.fare * 0.1)}
                     </strong>
-                    ) calculate hoga.
+                    ).
                   </p>
                   <button
                     type="button"
@@ -1215,24 +1226,18 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                     Open Ride Requests ({searchingRides.length})
                   </h2>
                 </div>
-                <span className="text-xs text-zinc-400">Send bid price only · Rider locks ride</span>
+                <span className="text-xs text-zinc-400">Enter your bid price · Rider locks ride</span>
               </div>
 
               {searchingRides.length === 0 ? (
                 <p className={`p-5 text-center text-xs text-zinc-500 ${insetCard}`}>
-                  Abhi koi {String(captainVehicleType || 'auto').toUpperCase()} ride request open nahi hai.
+                  No open {String(captainVehicleType || 'auto').toUpperCase()} ride requests right now.
                 </p>
               ) : (
                 <div className="space-y-3">
                   {searchingRides.map((ride) => {
                     const myExistingBid = ride.bids?.[user.uid];
-                    const currentBidVal =
-                      bidFareByRide[ride.id] ??
-                      (myExistingBid
-                        ? String(myExistingBid.offeredFare)
-                        : ride.offeredFare
-                        ? String(ride.offeredFare)
-                        : '');
+                    const currentBidVal = bidFareByRide[ride.id] ?? '';
                     const currentEtaVal =
                       bidEtaByRide[ride.id] ??
                       (myExistingBid?.etaMinutes ? String(myExistingBid.etaMinutes) : '5');
@@ -1243,20 +1248,23 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                         className={`space-y-3 p-4 ${insetCard} border-white/15`}
                       >
                         <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <p className="text-xs text-zinc-400">
-                              {ride.riderName} ·{' '}
-                              {String(ride.vehicleType || 'auto').toUpperCase()} ·{' '}
-                              {formatTripTime(ride.departureTimestamp)}
+                          <div className="space-y-1">
+                            <p className="inline-flex items-center gap-1.5 rounded-md border border-sky-400/25 bg-sky-400/10 px-2 py-0.5 text-[11px] font-semibold text-sky-300">
+                              <Calendar className="h-3 w-3" />
+                              <span>Booking Time: {formatTripTime(ride.departureTimestamp)}</span>
                             </p>
-                            <p className="mt-1 text-sm font-bold text-white">
+                            <p className="text-xs text-zinc-400">
+                              Rider: {ride.riderName} ·{' '}
+                              {String(ride.vehicleType || 'auto').toUpperCase()}
+                            </p>
+                            <p className="text-sm font-bold text-white">
                               {ride.pickupName} → {ride.dropName}
                             </p>
                           </div>
                           {(ride.offeredFare || 0) > 0 && (
                             <div className="rounded-lg border border-sky-400/30 bg-sky-400/10 px-2.5 py-1 text-right shrink-0">
                               <span className="block text-[10px] font-semibold uppercase tracking-wider text-sky-300">
-                                Rider Budget
+                                Rider Expected
                               </span>
                               <span className="font-mono text-sm font-bold text-white tabular-nums">
                                 {APP_CONFIG.currencySymbol}
@@ -1268,8 +1276,8 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
 
                         {myExistingBid && (
                           <p className="text-xs font-semibold text-sky-300">
-                            Aapka current bid: {APP_CONFIG.currencySymbol}
-                            {myExistingBid.offeredFare} (Rider ke accept karne ka wait)
+                            Your current bid: {APP_CONFIG.currencySymbol}
+                            {myExistingBid.offeredFare} (Waiting for rider to accept)
                           </p>
                         )}
 
@@ -1284,7 +1292,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                                 [ride.id]: e.target.value,
                               }))
                             }
-                            placeholder="Apna bid price (₹)"
+                            placeholder="Enter bid price (₹)"
                             className={`col-span-6 font-mono text-sm font-bold ${fieldCls}`}
                           />
                           <input
@@ -1365,4 +1373,10 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
     </div>
   );
 };
+```[cite: 10, 11]
 
+### Key Updates
+* **Zero Pre-filling on Driver Bid Box:** `currentBidVal` ab `bidFareByRide[ride.id] ?? ''` hai—koi pre-filled price nahi aayega aur bid submit hone ke baad input clear ho jayega[cite: 10, 11].
+* **Booking Date & Time on Driver UI:** Open ride requests aur active accepted/ongoing ride dono par scheduled booking date & time clear badge/line mein dikhega[cite: 10, 11].
+* **Booking Date & Time on Telegram Alert:** `notifyTelegramRideBooked` message ke top mein `Booking Date & Time` formatted timestamp ke saath shamil kar diya gaya hai[cite: 10, 11].
+* **English UI Copy:** App ke labels, placeholders, buttons, aur status messages English mein kar diye hain[cite: 10, 11].
