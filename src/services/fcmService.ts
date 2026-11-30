@@ -5,6 +5,7 @@ import {patchNode} from './rtdbService';
 import {RTDB_PATHS} from '../config/appConfig';
 
 const VAPID_KEY = import.meta.env.VITE_FIREBASE_VAPID_KEY as string | undefined;
+const ROOT_CAPTAINS_PATH = 'captains';
 
 async function getReadyServiceWorkerRegistration(): Promise<
   ServiceWorkerRegistration | undefined
@@ -68,14 +69,9 @@ export async function registerAndSaveFcmToken(
     await patchNode(`${RTDB_PATHS.users}/${uid}`, tokenPayload).catch(() => {});
 
     if (role === 'captain') {
-      await Promise.all([
-        patchNode(`${RTDB_PATHS.rides}/captains/${uid}`, tokenPayload).catch(
-          () => {}
-        ),
-        patchNode(`${RTDB_PATHS.captains}/${uid}`, tokenPayload).catch(
-          () => {}
-        ),
-      ]);
+      await patchNode(`${ROOT_CAPTAINS_PATH}/${uid}`, tokenPayload).catch(
+        () => {}
+      );
     }
 
     return token;

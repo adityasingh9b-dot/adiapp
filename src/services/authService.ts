@@ -15,6 +15,7 @@ import {deleteNode, writeNode} from './rtdbService';
 import {registerAndSaveFcmToken} from './fcmService';
 
 const USERS_COLLECTION = 'users';
+const ROOT_CAPTAINS_PATH = 'captains';
 
 function getUsersCollection() {
   const db = getFirestore();
@@ -22,7 +23,7 @@ function getUsersCollection() {
 }
 
 function getCaptainRtdbPath(uid: string): string {
-  return `${RTDB_PATHS.rides}/captains/${uid}`;
+  return `${ROOT_CAPTAINS_PATH}/${uid}`;
 }
 
 const SEEDED_ADMIN = {
