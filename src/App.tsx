@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Home,
   LogOut,
+  MessageCircle,
   ShieldCheck,
   Shirt,
 } from 'lucide-react';
@@ -43,6 +44,9 @@ interface LockedCaptainProfile extends CaptainProfile {
 const COMMISSION_UPI_ID = 'acpedwardlivingston-1@okhdfcbank';
 const COMMISSION_QR_PATH = '/qr.jpeg';
 const CAPTAIN_LOCK_STORAGE_PREFIX = 'captain_comm_lock_';
+const HELP_WHATSAPP_URL =
+  'https://wa.me/919369250645?text=' +
+  encodeURIComponent('Hello Aditya! I need help regarding AdiAPP.');
 
 function getCaptainLockStorageKey(uid: string): string {
   return `${CAPTAIN_LOCK_STORAGE_PREFIX}${uid}`;
@@ -652,6 +656,15 @@ export default function App() {
 
           <div className="flex shrink-0 items-center gap-2">
             <PWAInstallButton compact />
+            <a
+              href={HELP_WHATSAPP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-10 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-200 transition hover:border-emerald-400/50 hover:bg-emerald-500/20"
+            >
+              <MessageCircle className="h-3.5 w-3.5 text-emerald-300" />
+              <span>Help</span>
+            </a>
             <button
               type="button"
               onClick={handleSignOut}
