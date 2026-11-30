@@ -900,7 +900,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
           <div className="flex items-center gap-2">
             <span className="h-2 w-2 rounded-full bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.9)]" />
             <span className="text-xs font-semibold text-zinc-200">
-              {activeRiderRide ? 'Driver Bids & Trip' : 'Ride Bidding'}
+              {activeRiderRide ? 'Driver Offers & Trip' : 'Book rides with your friends and split fare!'}
             </span>
           </div>
           <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-black/50 p-1">
