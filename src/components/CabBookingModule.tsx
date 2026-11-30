@@ -1138,9 +1138,9 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
             surfaceClassName="space-y-4 p-5 sm:p-6"
           >
             <div>
-              <p className={`${eyebrow} ${ACCENT_GRADIENT_TEXT}`}>Ride Request</p>
+              
               <h2 className="mt-1 font-display text-xl font-bold text-white">
-                Pickup, Drop, Expected Price &amp; Vehicle
+                Book your Ride Here!
               </h2>
             </div>
 
@@ -1151,7 +1151,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                 required
                 value={pickupText}
                 onChange={(e) => setPickupText(e.target.value)}
-                placeholder="Hostel Name, IIT Ropar format"
+                placeholder="'Hostel Name, IIT Ropar' format"
                 className={`mt-1.5 ${fieldCls}`}
               />
             </div>
@@ -1163,7 +1163,7 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                 required
                 value={dropText}
                 onChange={(e) => setDropText(e.target.value)}
-                placeholder="Type your drop location"
+                placeholder="Type your full drop location"
                 className={`mt-1.5 ${fieldCls}`}
               />
             </div>
@@ -1178,11 +1178,11 @@ export const CabBookingModule: React.FC<CabBookingModuleProps> = ({user}) => {
                 required
                 value={riderPriceText}
                 onChange={(e) => setRiderPriceText(e.target.value)}
-                placeholder="Enter your expected price (e.g., 120)"
+                placeholder="Your expected price"
                 className={`mt-1.5 font-mono text-sm font-bold ${fieldCls}`}
               />
               <p className="mt-1 text-[11px] text-zinc-400">
-                Gives drivers an idea of your budget so they can place their bid accordingly.
+                Gives driver an idea of your budget so they can place their bid accordingly.
               </p>
             </div>
 
