@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Shirt,
   ShoppingBag,
+  Tag,
   Trash2,
   Users,
   X,
@@ -39,13 +40,15 @@ const CLOUDINARY_UPLOAD_PRESET = 'adiapp';
 const LOST_AND_FOUND_PATH =
   (RTDB_PATHS as Record<string, string>).lostAndFound || 'lostAndFound';
 
-type LostOrFoundType = 'lost' | 'found';
+type PostCategoryType = 'lost' | 'found' | 'sale';
 
 interface LostFoundItem {
   id: string;
-  type: LostOrFoundType;
+  type: PostCategoryType;
   title: string;
   description: string;
+  price?: number;
+  negotiable?: boolean;
   imageUrl: string;
   contactPhone: string;
   postedByUid: string;
@@ -152,17 +155,19 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     (o) => o.status !== 'Completed'
   ).length;
 
-  // Lost & Found state
+  // Lost, Found & Sale state
   const [lostFoundItems, setLostFoundItems] = useState<LostFoundItem[]>([]);
-  const [filterType, setFilterType] = useState<'all' | LostOrFoundType>('all');
+  const [filterType, setFilterType] = useState<'all' | PostCategoryType>('all');
   const [selectedItem, setSelectedItem] = useState<LostFoundItem | null>(null);
   const [copiedPhone, setCopiedPhone] = useState(false);
 
   // Create post modal state
   const [showPostModal, setShowPostModal] = useState(false);
-  const [postType, setPostType] = useState<LostOrFoundType>('lost');
+  const [postType, setPostType] = useState<PostCategoryType>('lost');
   const [itemTitle, setItemTitle] = useState('');
   const [itemDescription, setItemDescription] = useState('');
+  const [itemPrice, setItemPrice] = useState('');
+  const [isNegotiable, setIsNegotiable] = useState(true);
   const [contactPhone, setContactPhone] = useState(user.phone || '');
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string>('');
@@ -253,9 +258,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
   const handleOpenPostModal = () => {
     setPostError(null);
-    setPostType('lost');
+    setPostType(filterType === 'all' ? 'lost' : filterType);
     setItemTitle('');
     setItemDescription('');
+    setItemPrice('');
+    setIsNegotiable(true);
     setContactPhone(user.phone || '');
     setImageFile(null);
     setShowPostModal(true);
@@ -268,6 +275,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     const cleanTitle = itemTitle.trim();
     const cleanDesc = itemDescription.trim();
     const cleanPhone = contactPhone.trim();
+    const parsedPrice = Number(itemPrice);
 
     if (!imageFile) {
       setPostError('Item ki photo select karo.');
@@ -279,6 +287,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     }
     if (!cleanDesc) {
       setPostError('Item ki brief description likho.');
+      return;
+    }
+    if (postType === 'sale' && (!itemPrice.trim() || Number.isNaN(parsedPrice) || parsedPrice < 0)) {
+      setPostError('Sale item ke liye valid price (₹) likho.');
       return;
     }
     if (!cleanPhone) {
@@ -293,6 +305,12 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         type: postType,
         title: cleanTitle,
         description: cleanDesc,
+        ...(postType === 'sale'
+          ? {
+              price: Math.round(parsedPrice),
+              negotiable: isNegotiable,
+            }
+          : {}),
         imageUrl,
         contactPhone: cleanPhone,
         postedByUid: user.uid,
@@ -326,6 +344,16 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     } catch {
       // Ignore clipboard permission errors
     }
+  };
+
+  const getBadgeStyle = (type: PostCategoryType) => {
+    if (type === 'lost') {
+      return 'border border-rose-400/40 bg-rose-500/80 text-white';
+    }
+    if (type === 'found') {
+      return 'border border-emerald-400/40 bg-emerald-500/80 text-white';
+    }
+    return 'border border-amber-400/40 bg-amber-500/85 text-black';
   };
 
   return (
@@ -438,8 +466,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </div>
       </RgbPanel>
 
-      {/* Lost & Found Auto-Sliding Left-Swipe Banner */}
-      <section aria-label="Lost and Found Trending">
+      {/* Lost, Found & Sale Auto-Sliding Left-Swipe Banner */}
+      <section aria-label="Lost, Found and Campus Sale">
         <RgbPanel surfaceClassName="p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
@@ -449,21 +477,21 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="font-display text-base font-bold text-white sm:text-lg">
-                    Lost &amp; Found
+                    Lost, Found &amp; Sale
                   </h2>
                   <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
                     Live Feed
                   </span>
                 </div>
                 <p className="text-xs text-zinc-400">
-                  Auto-sliding ON
+                  Campus Lost &amp; Found + Buy/Sell · Auto-sliding ON
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center rounded-xl border border-white/10 bg-black/50 p-0.5 text-xs">
-                {(['all', 'lost', 'found'] as const).map((tab) => (
+                {(['all', 'lost', 'found', 'sale'] as const).map((tab) => (
                   <button
                     key={tab}
                     type="button"
@@ -493,10 +521,12 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           {filteredItems.length === 0 ? (
             <div className={`mt-4 flex flex-col items-center justify-center p-6 text-center ${insetCard}`}>
               <p className="text-sm font-semibold text-zinc-200">
-                No {filterType === 'all' ? '' : `${filterType} `} found
+                No {filterType === 'all' ? 'items' : `${filterType} items`} found
               </p>
               <p className="mt-1 text-xs text-zinc-400">
-                If you Lost/Found something, then add it here!
+                {filterType === 'sale'
+                  ? 'Kuch bechna chahte ho (cycle, books, kettle, electronics)? Post Item par click karo!'
+                  : 'Lost, Found ya Campus Sale ke liye koi item post karna ho toh yahan add karo!'}
               </p>
             </div>
           ) : (
@@ -540,20 +570,28 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       className="h-full w-full object-cover"
                     />
                     <span
-                      className={`absolute left-2.5 top-2.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider backdrop-blur-md ${
-                        item.type === 'lost'
-                          ? 'border border-rose-400/40 bg-rose-500/80 text-white'
-                          : 'border border-emerald-400/40 bg-emerald-500/80 text-white'
-                      }`}
+                      className={`absolute left-2.5 top-2.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider backdrop-blur-md ${getBadgeStyle(
+                        item.type
+                      )}`}
                     >
                       {item.type}
                     </span>
+
+                    {item.type === 'sale' && typeof item.price === 'number' && (
+                      <span className="absolute bottom-2 right-2 rounded-lg border border-amber-400/40 bg-black/80 px-2 py-0.5 font-mono text-xs font-bold text-amber-300 backdrop-blur-md">
+                        {APP_CONFIG.currencySymbol}
+                        {item.price}
+                        {item.negotiable ? ' · Nego' : ''}
+                      </span>
+                    )}
                   </div>
 
                   <div className="space-y-1.5 p-3.5">
-                    <h3 className="truncate font-display text-sm font-bold text-white">
-                      {item.title}
-                    </h3>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="truncate font-display text-sm font-bold text-white">
+                        {item.title}
+                      </h3>
+                    </div>
                     <p className="line-clamp-2 text-xs leading-relaxed text-zinc-400">
                       {item.description}
                     </p>
@@ -561,7 +599,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       <span className="font-mono font-semibold text-sky-300">
                         {item.contactPhone}
                       </span>
-                      <span className="font-semibold text-zinc-300">Contact →</span>
+                      <span className="font-semibold text-zinc-300">
+                        {item.type === 'sale' ? 'Buy / Contact →' : 'Contact →'}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -648,7 +688,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </RgbPanel>
       )}
 
-      {/* Create Lost & Found Post Modal */}
+      {/* Create Lost, Found & Sale Post Modal */}
       {showPostModal && (
         <div
           role="dialog"
@@ -663,9 +703,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           >
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div>
-                <p className={eyebrow}>Lost &amp; Found</p>
+                <p className={eyebrow}>Lost, Found &amp; Sale</p>
                 <h3 className="mt-0.5 font-display text-lg font-bold text-white">
-                  Post Lost or Found Item
+                  {postType === 'sale'
+                    ? 'List Item for Sale'
+                    : 'Post Lost or Found Item'}
                 </h3>
               </div>
               <button
@@ -684,8 +726,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             )}
 
             <div>
-              <label className={labelCls}>Status</label>
-              <div className="mt-1.5 grid grid-cols-2 gap-2">
+              <label className={labelCls}>Category</label>
+              <div className="mt-1.5 grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => setPostType('lost')}
@@ -707,6 +749,17 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   }`}
                 >
                   Found
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPostType('sale')}
+                  className={`h-10 cursor-pointer rounded-xl border text-xs font-bold uppercase tracking-wider transition ${
+                    postType === 'sale'
+                      ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+                      : 'border-white/10 bg-black/40 text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  Sale
                 </button>
               </div>
             </div>
@@ -747,10 +800,47 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 required
                 value={itemTitle}
                 onChange={(e) => setItemTitle(e.target.value)}
-                placeholder="e.g. Black AirPods / ID Card / Water Bottle"
+                placeholder={
+                  postType === 'sale'
+                    ? 'e.g. Hero Cycle / Scientific Calculator / Kettle'
+                    : 'e.g. Black AirPods / ID Card / Water Bottle'
+                }
                 className={`mt-1.5 ${fieldCls}`}
               />
             </div>
+
+            {postType === 'sale' && (
+              <div className="space-y-2.5 rounded-xl border border-amber-400/20 bg-amber-500/[0.05] p-3">
+                <div>
+                  <label className={labelCls}>
+                    Expected Price ({APP_CONFIG.currencySymbol})
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="1"
+                    required
+                    value={itemPrice}
+                    onChange={(e) => setItemPrice(e.target.value)}
+                    placeholder="e.g. 1500"
+                    className={`mt-1.5 font-mono ${fieldCls}`}
+                  />
+                </div>
+
+                <label className="flex cursor-pointer items-center justify-between gap-2 pt-1 text-xs font-medium text-zinc-200">
+                  <span className="flex items-center gap-1.5">
+                    <Tag className="h-3.5 w-3.5 text-amber-300" />
+                    Price Negotiable
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={isNegotiable}
+                    onChange={(e) => setIsNegotiable(e.target.checked)}
+                    className="h-4 w-4 accent-amber-400"
+                  />
+                </label>
+              </div>
+            )}
 
             <div>
               <label className={labelCls}>Description</label>
@@ -759,7 +849,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 required
                 value={itemDescription}
                 onChange={(e) => setItemDescription(e.target.value)}
-                placeholder="Kahan mila ya khoya, color/mark etc."
+                placeholder={
+                  postType === 'sale'
+                    ? 'Condition, kitna purana hai, hostel pickup details etc.'
+                    : 'Kahan mila ya khoya, color/mark etc.'
+                }
                 className={`mt-1.5 ${fieldCls}`}
               />
             </div>
@@ -781,7 +875,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               disabled={submittingPost}
               className="rgb-shell-btn flex h-11 w-full cursor-pointer items-center justify-center rounded-xl text-sm font-bold disabled:opacity-50"
             >
-              {submittingPost ? 'Uploading & Posting...' : 'Publish Post'}
+              {submittingPost
+                ? 'Uploading & Posting...'
+                : postType === 'sale'
+                  ? 'Publish Sale Listing'
+                  : 'Publish Post'}
             </button>
           </RgbPanel>
         </div>
@@ -797,15 +895,31 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           <RgbPanel className="w-full max-w-md" surfaceClassName="space-y-4 p-5 sm:p-6">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <span
-                  className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                    selectedItem.type === 'lost'
-                      ? 'border border-rose-400/40 bg-rose-500/20 text-rose-200'
-                      : 'border border-emerald-400/40 bg-emerald-500/20 text-emerald-200'
-                  }`}
-                >
-                  {selectedItem.type}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                      selectedItem.type === 'lost'
+                        ? 'border border-rose-400/40 bg-rose-500/20 text-rose-200'
+                        : selectedItem.type === 'found'
+                          ? 'border border-emerald-400/40 bg-emerald-500/20 text-emerald-200'
+                          : 'border border-amber-400/40 bg-amber-500/20 text-amber-200'
+                    }`}
+                  >
+                    {selectedItem.type}
+                  </span>
+
+                  {selectedItem.type === 'sale' &&
+                    typeof selectedItem.price === 'number' && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 font-mono text-xs font-bold text-amber-200">
+                        {APP_CONFIG.currencySymbol}
+                        {selectedItem.price}
+                        <span className="font-sans text-[10px] font-semibold text-amber-300/90">
+                          · {selectedItem.negotiable ? 'Negotiable' : 'Fixed Price'}
+                        </span>
+                      </span>
+                    )}
+                </div>
+
                 <h3 className="mt-1.5 font-display text-lg font-bold text-white">
                   {selectedItem.title}
                 </h3>
@@ -832,7 +946,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             <div className={`flex items-center justify-between px-4 py-3 ${insetCard}`}>
               <div>
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                  Contact ({selectedItem.postedByName})
+                  {selectedItem.type === 'sale' ? 'Seller' : 'Contact'} ({selectedItem.postedByName})
                 </p>
                 <p className="font-mono text-sm font-bold text-white">
                   {selectedItem.contactPhone}
