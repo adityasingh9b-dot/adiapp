@@ -7,14 +7,20 @@ import {
   ClipboardList,
   Copy,
   Edit3,
+  Flame,
   FolderPlus,
+  ImagePlus,
   Lock,
   Plus,
+  Save,
+  Search,
   ShieldCheck,
   Shirt,
   Trash2,
   Unlock,
   UserPlus,
+  Users,
+  X,
 } from 'lucide-react';
 import {
   APP_CONFIG,
@@ -41,7 +47,12 @@ import type {
   VehicleTypeId,
 } from '../types';
 
-type AdminTab = 'laundry-catalog' | 'laundry-orders' | 'captains' | 'sos-rides';
+type AdminTab =
+  | 'laundry-catalog'
+  | 'laundry-orders'
+  | 'captains'
+  | 'users'
+  | 'sos-rides';
 
 type LaundryPaymentStatus = 'awaiting_paid_click' | 'pending_approval' | 'approved';
 
@@ -65,7 +76,28 @@ interface ExtendedCaptain extends CaptainProfile {
   fcmToken?: string;
 }
 
+interface RtdbUserRecord {
+  id: string;
+  uid?: string;
+  name?: string;
+  password?: string;
+  email?: string;
+  phone?: string;
+  role?: string;
+}
+
+interface TrendingBannerRecord {
+  id: string;
+  imageUrl: string;
+  caption?: string;
+  createdAt?: number;
+}
+
+const CLOUDINARY_CLOUD_NAME = 'do7jfmqqf';
+const CLOUDINARY_UPLOAD_PRESET = 'adiapp';
 const ROOT_CAPTAINS_PATH = 'captains';
+const TRENDING_BANNER_PATH =
+  (RTDB_PATHS as Record<string, string>).trendingBanner || 'trendingBanner';
 
 function getCaptainsRtdbPath(): string {
   return ROOT_CAPTAINS_PATH;
@@ -77,6 +109,52 @@ function toCategoryKey(category: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_|_$/g, '');
+}
+
+async function uploadLandscapeImageToCloudinary(file: File): Promise<string> {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
+  formData.append('folder', 'trending-banner');
+
+  const res = await fetch(
+    `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`,
+    {
+      method: 'POST',
+      body: formData,
+    }
+  );
+
+  if (!res.ok) {
+    throw new Error('Landscape image upload nahi ho paayi.');
+  }
+
+  const data = (await res.json()) as {secure_url?: string; url?: string};
+  const finalUrl = data.secure_url || data.url;
+  if (!finalUrl) {
+    throw new Error('Cloudinary se image URL nahi mila.');
+  }
+  return finalUrl;
+}
+
+function checkImageDimensions(
+  file: File
+): Promise<{width: number; height: number; isLandscape: boolean}> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const width = img.naturalWidth;
+      const height = img.naturalHeight;
+      URL.revokeObjectURL(url);
+      resolve({width, height, isLandscape: width > height});
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Image dimensions read nahi ho paaye.'));
+    };
+    img.src = url;
+  });
 }
 
 async function syncCategoryItemsUnderLaundry(
@@ -141,10 +219,28 @@ export const AdminCRM: React.FC = () => {
   const [services, setServices] = useState<LaundryServiceItem[]>([]);
   const [orders, setOrders] = useState<ExtendedLaundryOrder[]>([]);
   const [captains, setCaptains] = useState<ExtendedCaptain[]>([]);
+  const [usersList, setUsersList] = useState<RtdbUserRecord[]>([]);
+  const [trendingSlides, setTrendingSlides] = useState<TrendingBannerRecord[]>([]);
   const [rides, setRides] = useState<RideRequest[]>([]);
   const [sosRequests, setSosRequests] = useState<AmbulanceRequest[]>([]);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
+
+  // Trending Landscape Image Upload state
+  const [trendingFile, setTrendingFile] = useState<File | null>(null);
+  const [trendingPreview, setTrendingPreview] = useState<string>('');
+  const [trendingCaption, setTrendingCaption] = useState('');
+  const [trendingDimsError, setTrendingDimsError] = useState<string | null>(null);
+  const [uploadingTrending, setUploadingTrending] = useState(false);
+
+  // Users Search & Edit state
+  const [userSearchQuery, setUserSearchQuery] = useState('');
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [editUserName, setEditUserName] = useState('');
+  const [editUserPassword, setEditUserPassword] = useState('');
+  const [editUserEmail, setEditUserEmail] = useState('');
+  const [editUserPhone, setEditUserPhone] = useState('');
+  const [savingUser, setSavingUser] = useState(false);
 
   const [newCategoryName, setNewCategoryName] = useState('');
   const [addingCategory, setAddingCategory] = useState(false);
@@ -206,6 +302,30 @@ export const AdminCRM: React.FC = () => {
       }
     );
 
+    const unsubUsers = subscribeNode<Record<string, RtdbUserRecord>>(
+      RTDB_PATHS.users,
+      (data) => {
+        if (!data || typeof data !== 'object') {
+          setUsersList([]);
+          return;
+        }
+        const rows = recordMapToArray(data).filter(
+          (u) => u && typeof u === 'object'
+        );
+        setUsersList(rows);
+      }
+    );
+
+    const unsubTrending = subscribeNode<Record<string, TrendingBannerRecord>>(
+      TRENDING_BANNER_PATH,
+      (data) => {
+        const slides = recordMapToArray(data)
+          .filter((s) => Boolean(s?.imageUrl))
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        setTrendingSlides(slides);
+      }
+    );
+
     const unsubRides = subscribeNode<Record<string, RideRequest>>(
       RTDB_PATHS.rides,
       (data) =>
@@ -227,10 +347,159 @@ export const AdminCRM: React.FC = () => {
       unsubServices();
       unsubOrders();
       unsubCaptains();
+      unsubUsers();
+      unsubTrending();
       unsubRides();
       unsubSos();
     };
   }, []);
+
+  useEffect(() => {
+    if (!trendingFile) {
+      setTrendingPreview('');
+      setTrendingDimsError(null);
+      return;
+    }
+    const url = URL.createObjectURL(trendingFile);
+    setTrendingPreview(url);
+
+    checkImageDimensions(trendingFile)
+      .then(({width, height, isLandscape}) => {
+        if (!isLandscape) {
+          setTrendingDimsError(
+            `Selected image is ${width}×${height} (not landscape). Please select a horizontal/landscape image (width > height).`
+          );
+        } else {
+          setTrendingDimsError(null);
+        }
+      })
+      .catch((err) => {
+        setTrendingDimsError(
+          err instanceof Error ? err.message : 'Unable to check image dimensions.'
+        );
+      });
+
+    return () => URL.revokeObjectURL(url);
+  }, [trendingFile]);
+
+  const handleUploadTrendingImage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!trendingFile) {
+      setFeedback('Please select a landscape image first.');
+      return;
+    }
+
+    setUploadingTrending(true);
+    setFeedback(null);
+    try {
+      const dims = await checkImageDimensions(trendingFile);
+      if (!dims.isLandscape) {
+        setTrendingDimsError(
+          `Image must be landscape (width > height). Current size: ${dims.width}×${dims.height}.`
+        );
+        return;
+      }
+
+      const imageUrl = await uploadLandscapeImageToCloudinary(trendingFile);
+      const record: Omit<TrendingBannerRecord, 'id'> = {
+        imageUrl,
+        ...(trendingCaption.trim() ? {caption: trendingCaption.trim()} : {}),
+        createdAt: Date.now(),
+      };
+      await pushNode(TRENDING_BANNER_PATH, record);
+      setTrendingFile(null);
+      setTrendingPreview('');
+      setTrendingCaption('');
+      setTrendingDimsError(null);
+      setFeedback('Landscape Trending image uploaded & live on Home screen.');
+    } catch (err) {
+      setFeedback(
+        err instanceof Error ? err.message : 'Trending image upload failed.'
+      );
+    } finally {
+      setUploadingTrending(false);
+    }
+  };
+
+  const handleDeleteTrendingImage = async (slide: TrendingBannerRecord) => {
+    if (!slide.id) return;
+    await deleteNode(`${TRENDING_BANNER_PATH}/${slide.id}`);
+    setFeedback('Deleted Trending image from Home banner.');
+  };
+
+  const filteredUsers = useMemo(() => {
+    const q = userSearchQuery.trim().toLowerCase();
+    if (!q) return usersList;
+    return usersList.filter((u) => {
+      const nameVal = String(u.name || '').toLowerCase();
+      const passVal = String(u.password || '').toLowerCase();
+      const emailVal = String(u.email || '').toLowerCase();
+      const phoneVal = String(u.phone || '').toLowerCase();
+      return (
+        nameVal.includes(q) ||
+        passVal.includes(q) ||
+        emailVal.includes(q) ||
+        phoneVal.includes(q)
+      );
+    });
+  }, [usersList, userSearchQuery]);
+
+  const startEditingUser = (u: RtdbUserRecord) => {
+    const targetId = u.uid || u.id;
+    setEditingUserId(targetId);
+    setEditUserName(u.name || '');
+    setEditUserPassword(u.password || '');
+    setEditUserEmail(u.email || '');
+    setEditUserPhone(u.phone || '');
+  };
+
+  const cancelEditingUser = () => {
+    setEditingUserId(null);
+    setEditUserName('');
+    setEditUserPassword('');
+    setEditUserEmail('');
+    setEditUserPhone('');
+  };
+
+  const handleSaveUserEdit = async (e: React.FormEvent, u: RtdbUserRecord) => {
+    e.preventDefault();
+    const targetId = u.uid || u.id;
+    if (!targetId) return;
+
+    setSavingUser(true);
+    setFeedback(null);
+    try {
+      await patchNode(`${RTDB_PATHS.users}/${targetId}`, {
+        name: editUserName.trim(),
+        password: editUserPassword,
+        email: editUserEmail.trim(),
+        phone: editUserPhone.trim(),
+      });
+      setFeedback(`Updated user "${editUserName.trim() || targetId}" in RTDB.`);
+      cancelEditingUser();
+    } catch (err) {
+      setFeedback(
+        err instanceof Error ? err.message : 'Unable to update user record.'
+      );
+    } finally {
+      setSavingUser(false);
+    }
+  };
+
+  const handleDeleteUserRecord = async (u: RtdbUserRecord) => {
+    const targetId = u.uid || u.id;
+    if (!targetId) return;
+    const confirmed = window.confirm(
+      `Delete user "${u.name || targetId}" (${u.phone || u.email || ''}) from RTDB?`
+    );
+    if (!confirmed) return;
+
+    await deleteNode(`${RTDB_PATHS.users}/${targetId}`);
+    if (editingUserId === targetId) {
+      cancelEditingUser();
+    }
+    setFeedback(`Deleted user "${u.name || targetId}" from RTDB.`);
+  };
 
   const rideRequestsOnly = useMemo(
     () =>
@@ -549,7 +818,7 @@ export const AdminCRM: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-800 p-1 sm:flex">
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-800 p-1 sm:flex sm:flex-wrap">
             <button
               type="button"
               onClick={() => setActiveTab('laundry-catalog')}
@@ -585,6 +854,17 @@ export const AdminCRM: React.FC = () => {
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab('users')}
+              className={`min-h-[40px] rounded-lg px-3 py-2 text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
+                activeTab === 'users'
+                  ? 'bg-white text-slate-900'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Users ({usersList.length})
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('sos-rides')}
               className={`min-h-[40px] rounded-lg px-3 py-2 text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
                 activeTab === 'sos-rides'
@@ -603,6 +883,282 @@ export const AdminCRM: React.FC = () => {
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
           <span>{feedback}</span>
         </div>
+      )}
+
+      {/* Top Trending Landscape Images Manager (visible above main tabs) */}
+      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
+              <Flame className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                Home Top Trending Banner (Landscape Images)
+              </h2>
+              <p className="text-xs text-slate-500">
+                Upload landscape images (width &gt; height) to auto-slide above &ldquo;Hello, name&rdquo; on Home.
+              </p>
+            </div>
+          </div>
+          <span className="rounded-full bg-slate-100 px-3 py-1 font-mono text-xs font-semibold text-slate-700">
+            {trendingSlides.length} active
+          </span>
+        </div>
+
+        <form
+          onSubmit={handleUploadTrendingImage}
+          className="grid grid-cols-1 gap-4 md:grid-cols-12 md:items-end"
+        >
+          <div className="md:col-span-5">
+            <label className="block text-xs font-semibold text-slate-700">
+              Landscape Image File
+            </label>
+            <label className="mt-1.5 flex h-11 cursor-pointer items-center justify-between gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 text-xs text-slate-700 hover:border-blue-600">
+              <span className="flex items-center gap-2 truncate">
+                <ImagePlus className="h-4 w-4 shrink-0 text-blue-700" />
+                <span className="truncate">
+                  {trendingFile ? trendingFile.name : 'Choose landscape photo (JPG, PNG, WEBP)'}
+                </span>
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => setTrendingFile(e.target.files?.[0] || null)}
+              />
+            </label>
+          </div>
+
+          <div className="md:col-span-4">
+            <label className="block text-xs font-semibold text-slate-700">
+              Optional Label / Caption
+            </label>
+            <input
+              type="text"
+              value={trendingCaption}
+              onChange={(e) => setTrendingCaption(e.target.value)}
+              placeholder="e.g., Campus Fest / AdiMart Sale"
+              className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+            />
+          </div>
+
+          <div className="md:col-span-3">
+            <button
+              type="submit"
+              disabled={uploadingTrending || !trendingFile || Boolean(trendingDimsError)}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{uploadingTrending ? 'Uploading...' : 'Upload Landscape'}</span>
+            </button>
+          </div>
+        </form>
+
+        {trendingDimsError && (
+          <p className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700">
+            {trendingDimsError}
+          </p>
+        )}
+
+        {trendingPreview && !trendingDimsError && (
+          <div className="max-w-xs overflow-hidden rounded-2xl border border-slate-200 bg-slate-900">
+            <img
+              src={trendingPreview}
+              alt="Landscape preview"
+              className="aspect-video w-full object-cover"
+            />
+          </div>
+        )}
+
+        {trendingSlides.length > 0 && (
+          <div className="grid grid-cols-1 gap-4 pt-2 sm:grid-cols-2 lg:grid-cols-3">
+            {trendingSlides.map((slide) => (
+              <div
+                key={slide.id}
+                className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-900"
+              >
+                <img
+                  src={slide.imageUrl}
+                  alt={slide.caption || 'Trending slide'}
+                  className="aspect-video w-full object-cover"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleDeleteTrendingImage(slide)}
+                  className="absolute right-2.5 top-2.5 inline-flex h-9 w-9 items-center justify-center rounded-xl bg-red-600/90 text-white shadow hover:bg-red-700 cursor-pointer"
+                  aria-label="Delete trending image"
+                  title="Delete Image"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+                {slide.caption && (
+                  <div className="border-t border-slate-800 bg-slate-950 px-3 py-2 text-xs font-medium text-slate-200 truncate">
+                    {slide.caption}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {activeTab === 'users' && (
+        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2.5">
+              <Users className="h-5 w-5 text-blue-700" />
+              <div>
+                <h2 className="font-display text-lg font-bold text-slate-900">
+                  Registered Users ({filteredUsers.length} / {usersList.length})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Live data from RTDB ({RTDB_PATHS.users}) · Search, Edit, or Delete any user.
+                </p>
+              </div>
+            </div>
+
+            <div className="relative w-full sm:w-80">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={userSearchQuery}
+                onChange={(e) => setUserSearchQuery(e.target.value)}
+                placeholder="Search by Name, Password, Email, Phone..."
+                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+              />
+            </div>
+          </div>
+
+          {filteredUsers.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
+              No users match your search.
+            </p>
+          ) : (
+            <div className="overflow-x-auto rounded-2xl border border-slate-200">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  <tr>
+                    <th className="px-4 py-3">Name</th>
+                    <th className="px-4 py-3">Password</th>
+                    <th className="px-4 py-3">Email</th>
+                    <th className="px-4 py-3">Phone</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredUsers.map((u) => {
+                    const rowId = u.uid || u.id;
+                    const isEditing = editingUserId === rowId;
+
+                    if (isEditing) {
+                      return (
+                        <tr key={rowId} className="bg-blue-50/40">
+                          <td className="px-3 py-2.5">
+                            <input
+                              type="text"
+                              value={editUserName}
+                              onChange={(e) => setEditUserName(e.target.value)}
+                              placeholder="Name"
+                              className="h-9 w-full min-w-[130px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                            />
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <input
+                              type="text"
+                              value={editUserPassword}
+                              onChange={(e) => setEditUserPassword(e.target.value)}
+                              placeholder="Password"
+                              className="h-9 w-full min-w-[120px] rounded-lg border border-slate-300 bg-white px-2.5 font-mono text-xs text-slate-900"
+                            />
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <input
+                              type="text"
+                              value={editUserEmail}
+                              onChange={(e) => setEditUserEmail(e.target.value)}
+                              placeholder="Email"
+                              className="h-9 w-full min-w-[160px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                            />
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <input
+                              type="text"
+                              value={editUserPhone}
+                              onChange={(e) => setEditUserPhone(e.target.value)}
+                              placeholder="Phone"
+                              className="h-9 w-full min-w-[120px] rounded-lg border border-slate-300 bg-white px-2.5 font-mono text-xs text-slate-900"
+                            />
+                          </td>
+                          <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={savingUser}
+                                onClick={(e) => handleSaveUserEdit(e, u)}
+                                className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                              >
+                                <Save className="h-3.5 w-3.5" />
+                                <span>Save</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={cancelEditingUser}
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                                <span>Cancel</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    }
+
+                    return (
+                      <tr key={rowId} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3 font-semibold text-slate-900">
+                          {u.name || '—'}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-slate-800">
+                          {u.password || '—'}
+                        </td>
+                        <td className="px-4 py-3 text-slate-700">
+                          {u.email || '—'}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-slate-800">
+                          {u.phone || '—'}
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => startEditingUser(u)}
+                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                              title="Edit User"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteUserRecord(u)}
+                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                              title="Delete User"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>Delete</span>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       )}
 
       {activeTab === 'laundry-catalog' && (
@@ -1395,3 +1951,4 @@ export const AdminCRM: React.FC = () => {
     </div>
   );
 };
+```[cite: 24, 25]

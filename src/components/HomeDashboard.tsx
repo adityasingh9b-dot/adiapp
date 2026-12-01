@@ -39,8 +39,17 @@ const CLOUDINARY_CLOUD_NAME = 'do7jfmqqf';
 const CLOUDINARY_UPLOAD_PRESET = 'adiapp';
 const LOST_AND_FOUND_PATH =
   (RTDB_PATHS as Record<string, string>).lostAndFound || 'lostAndFound';
+const TRENDING_BANNER_PATH =
+  (RTDB_PATHS as Record<string, string>).trendingBanner || 'trendingBanner';
 
 type PostCategoryType = 'lost' | 'found' | 'sale';
+
+interface TrendingBannerSlide {
+  id: string;
+  imageUrl: string;
+  caption?: string;
+  createdAt?: number;
+}
 
 interface LostFoundItem {
   id: string;
@@ -76,11 +85,11 @@ interface ServiceTileProps {
   danger?: boolean;
 }
 
-async function uploadToCloudinary(file: File): Promise<string> {
+async function uploadToCloudinary(file: File, folder: string): Promise<string> {
   const formData = new FormData();
   formData.append('file', file);
   formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
-  formData.append('folder', 'lost-and-found');
+  formData.append('folder', folder);
 
   const res = await fetch(
     `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`,
@@ -155,6 +164,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     (o) => o.status !== 'Completed'
   ).length;
 
+  // Top Trending Landscape Images state (view-only for users)
+  const [trendingSlides, setTrendingSlides] = useState<TrendingBannerSlide[]>([]);
+  const trendingRef = useRef<HTMLDivElement | null>(null);
+
   // Lost, Found & Sale state
   const [lostFoundItems, setLostFoundItems] = useState<LostFoundItem[]>([]);
   const [filterType, setFilterType] = useState<'all' | PostCategoryType>('all');
@@ -174,7 +187,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const [submittingPost, setSubmittingPost] = useState(false);
   const [postError, setPostError] = useState<string | null>(null);
 
-  // Auto-slide + left swipe strip state
+  // Auto-slide + left swipe strip state for Lost/Found/Sale
   const stripRef = useRef<HTMLDivElement | null>(null);
   const pointerDownXRef = useRef<number | null>(null);
   const pointerDownScrollLeftRef = useRef<number>(0);
@@ -182,7 +195,17 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const pausedRef = useRef<boolean>(false);
 
   useEffect(() => {
-    const unsub = subscribeNode<Record<string, LostFoundItem>>(
+    const unsubTrending = subscribeNode<Record<string, TrendingBannerSlide>>(
+      TRENDING_BANNER_PATH,
+      (data) => {
+        const list = recordMapToArray(data)
+          .filter((s) => Boolean(s?.imageUrl))
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        setTrendingSlides(list);
+      }
+    );
+
+    const unsubLostFound = subscribeNode<Record<string, LostFoundItem>>(
       LOST_AND_FOUND_PATH,
       (data) => {
         const list = recordMapToArray(data).sort(
@@ -191,8 +214,32 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         setLostFoundItems(list);
       }
     );
-    return () => unsub();
+
+    return () => {
+      unsubTrending();
+      unsubLostFound();
+    };
   }, []);
+
+  // Auto-slide for top Trending landscape image strip
+  useEffect(() => {
+    if (trendingSlides.length <= 1 || showPostModal || selectedItem) return;
+
+    const timer = window.setInterval(() => {
+      const el = trendingRef.current;
+      if (!el) return;
+      const maxScroll = el.scrollWidth - el.clientWidth;
+      if (maxScroll <= 4) return;
+      const step = Math.max(260, el.clientWidth * 0.8);
+      if (el.scrollLeft + step >= maxScroll) {
+        el.scrollTo({left: 0, behavior: 'smooth'});
+      } else {
+        el.scrollBy({left: step, behavior: 'smooth'});
+      }
+    }, 3000);
+
+    return () => window.clearInterval(timer);
+  }, [trendingSlides.length, showPostModal, selectedItem]);
 
   useEffect(() => {
     if (!imageFile) {
@@ -209,7 +256,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     return lostFoundItems.filter((item) => item.type === filterType);
   }, [lostFoundItems, filterType]);
 
-  // Continuous auto-slide left with wrap-around
+  // Continuous auto-slide left with wrap-around for Lost/Found/Sale
   useEffect(() => {
     if (filteredItems.length <= 1 || showPostModal || selectedItem) return;
 
@@ -289,7 +336,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       setPostError('Item ki brief description likho.');
       return;
     }
-    if (postType === 'sale' && (!itemPrice.trim() || Number.isNaN(parsedPrice) || parsedPrice < 0)) {
+    if (
+      postType === 'sale' &&
+      (!itemPrice.trim() || Number.isNaN(parsedPrice) || parsedPrice < 0)
+    ) {
       setPostError('Sale item ke liye valid price (₹) likho.');
       return;
     }
@@ -300,7 +350,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
     setSubmittingPost(true);
     try {
-      const imageUrl = await uploadToCloudinary(imageFile);
+      const imageUrl = await uploadToCloudinary(imageFile, 'lost-and-found');
       const payload: Omit<LostFoundItem, 'id'> = {
         type: postType,
         title: cleanTitle,
@@ -358,6 +408,36 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Top Trending Landscape Images Strip (view-only for users) */}
+      {trendingSlides.length > 0 && (
+        <section aria-label="Trending Updates">
+          <RgbPanel surfaceClassName="p-2.5 sm:p-3">
+            <div
+              ref={trendingRef}
+              className="flex snap-x snap-mandatory gap-3 overflow-x-auto select-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {trendingSlides.map((slide) => (
+                <div
+                  key={slide.id}
+                  className="relative aspect-video w-full max-w-[540px] shrink-0 snap-start overflow-hidden rounded-2xl border border-white/10 bg-black/70"
+                >
+                  <img
+                    src={slide.imageUrl}
+                    alt={slide.caption || 'Trending'}
+                    draggable={false}
+                    className="h-full w-full object-cover"
+                  />
+                  <span className="pointer-events-none absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 rounded-full border border-rose-400/40 bg-black/75 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-white backdrop-blur-md">
+                    <span aria-hidden="true">🔴</span>
+                    <span>Trending</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </RgbPanel>
+        </section>
+      )}
+
       {/* Hero greeting & account summary */}
       <RgbPanel surfaceClassName="p-6 sm:p-7">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -885,14 +965,17 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </div>
       )}
 
-      {/* Item Detail & Contact Modal */}
+      {/* Item Detail & Contact Modal (Full Uncropped Image View) */}
       {selectedItem && (
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
         >
-          <RgbPanel className="w-full max-w-md" surfaceClassName="space-y-4 p-5 sm:p-6">
+          <RgbPanel
+            className="w-full max-w-lg"
+            surfaceClassName="max-h-[92vh] space-y-4 overflow-y-auto p-5 sm:p-6"
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -933,11 +1016,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               </button>
             </div>
 
-            <img
-              src={selectedItem.imageUrl}
-              alt={selectedItem.title}
-              className="h-52 w-full rounded-2xl border border-white/10 object-cover"
-            />
+            <div className="flex max-h-[60vh] w-full items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-black/80">
+              <img
+                src={selectedItem.imageUrl}
+                alt={selectedItem.title}
+                className="max-h-[60vh] w-full object-contain"
+              />
+            </div>
 
             <p className="text-sm leading-relaxed text-zinc-300">
               {selectedItem.description}
