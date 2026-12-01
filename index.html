@@ -62,7 +62,7 @@
 
       #adi-install-banner {
         position: fixed;
-        bottom: 20px;
+        bottom: calc(20px + env(safe-area-inset-bottom, 0px));
         left: 16px;
         right: 16px;
         max-width: 480px;
@@ -139,6 +139,22 @@
         transform: translateY(0);
       }
 
+      .adi-ios-guide {
+        display: none;
+        margin-top: 12px;
+        padding: 12px 14px;
+        border-radius: 14px;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(56, 189, 248, 0.3);
+        color: #e2e8f0;
+        font-size: 0.78rem;
+        line-height: 1.5;
+      }
+
+      .adi-ios-guide.is-open {
+        display: block;
+      }
+
       .adi-close-btn {
         background: rgba(255, 255, 255, 0.05);
         border: 1px solid rgba(255, 255, 255, 0.12);
@@ -185,9 +201,17 @@
             &times;
           </button>
         </div>
+
         <button id="adi-btn-install" type="button" class="adi-install-btn">
           Install Now
         </button>
+
+        <div id="adi-ios-guide" class="adi-ios-guide">
+          <strong style="color: #38bdf8;">iPhone / iPad (Safari) Steps:</strong><br />
+          1. Safari mein neeche/upar <strong>Share (⬆️)</strong> button tap karo.<br />
+          2. Scroll karke <strong>"Add to Home Screen"</strong> chuno.<br />
+          3. Upar right mein <strong>"Add"</strong> tap karo — AdiAPP home screen par aa jayega!
+        </div>
       </div>
     </div>
 
@@ -197,19 +221,48 @@
         const installBanner = document.getElementById('adi-install-banner');
         const btnInstall = document.getElementById('adi-btn-install');
         const btnCloseBanner = document.getElementById('adi-btn-close-banner');
+        const iosGuide = document.getElementById('adi-ios-guide');
+
+        const ua = window.navigator.userAgent || '';
+        const isIos =
+          /iPad|iPhone|iPod/.test(ua) ||
+          (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1);
+        const isStandalone =
+          window.matchMedia('(display-mode: standalone)').matches ||
+          Boolean(window.navigator.standalone);
+
+        if (isStandalone) {
+          installBanner?.classList.remove('is-visible');
+          return;
+        }
+
+        const showBannerAfterDelay = () => {
+          setTimeout(() => {
+            if (installBanner && !isStandalone) {
+              installBanner.classList.add('is-visible');
+            }
+          }, 1500);
+        };
+
+        if (isIos) {
+          if (btnInstall) {
+            btnInstall.textContent = 'How to Install on iPhone';
+          }
+          showBannerAfterDelay();
+        }
 
         window.addEventListener('beforeinstallprompt', (e) => {
           e.preventDefault();
           deferredPrompt = e;
-
-          setTimeout(() => {
-            if (installBanner && deferredPrompt) {
-              installBanner.classList.add('is-visible');
-            }
-          }, 1500);
+          showBannerAfterDelay();
         });
 
         btnInstall?.addEventListener('click', async () => {
+          if (isIos && !deferredPrompt) {
+            iosGuide?.classList.toggle('is-open');
+            return;
+          }
+
           if (!deferredPrompt) return;
 
           installBanner?.classList.remove('is-visible');
