@@ -1,7 +1,6 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import type {LucideIcon} from 'lucide-react';
 import {
-  Ambulance,
   Car,
   CheckCircle2,
   Home,
@@ -9,6 +8,7 @@ import {
   MessageCircle,
   ShieldCheck,
   Shirt,
+  ShoppingBag,
 } from 'lucide-react';
 import {AdminCRM} from './components/AdminCRM';
 import {AmbulanceModule} from './components/AmbulanceModule';
@@ -734,7 +734,7 @@ export default function App() {
           <MobileNavButton active={activeView === 'home'} accent={ACCENT.home} icon={Home} label="Home" onClick={() => handleNavigate('home')} />
           <MobileNavButton active={activeView === 'laundry'} accent={ACCENT.laundry} icon={Shirt} label="Laundry" onClick={() => handleNavigate('laundry')} />
           <MobileNavButton active={activeView === 'cabs'} accent={ACCENT.cabs} icon={Car} label="Cabs" onClick={() => handleNavigate('cabs')} />
-          <MobileNavButton active={activeView === 'ambulance'} accent={ACCENT.sos} icon={Ambulance} label="SOS" onClick={() => handleNavigate('ambulance')} />
+          <MobileNavButton active={activeView === 'store'} accent={ACCENT.store} icon={ShoppingBag} label="Store" onClick={() => handleNavigate('store')} />
           {isAdmin && (
             <MobileNavButton active={activeView === 'admin'} accent={ACCENT.admin} icon={ShieldCheck} label="Admin" onClick={() => handleNavigate('admin')} />
           )}
@@ -749,3 +749,4 @@ export default function App() {
     </div>
   );
 }
+

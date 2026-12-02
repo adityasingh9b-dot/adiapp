@@ -605,8 +605,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               </p>
               <p className="mt-1 text-xs text-zinc-400">
                 {filterType === 'sale'
-                  ? 'Kuch bechna chahte ho (cycle, books, kettle, electronics)? Post Item par click karo!'
-                  : 'Lost, Found ya Campus Sale ke liye koi item post karna ho toh yahan add karo!'}
+                  ? 'Click on 'Post Item''
+                  : 'Click on 'Post Item''}
               </p>
             </div>
           ) : (
