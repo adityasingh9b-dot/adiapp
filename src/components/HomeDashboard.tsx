@@ -604,12 +604,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 No {filterType === 'all' ? 'items' : `${filterType} items`} found
               </p>
               <p className="mt-1 text-xs text-zinc-400">
-                {filterType === 'sale'
-                  ? 'Click on 'Post Item''
-                  : 'Click on 'Post Item''}
+                Click on &ldquo;Post Item&rdquo; to list an item.
               </p>
             </div>
           ) : (
+          
             <div
               ref={stripRef}
               onPointerDown={handlePointerDown}
